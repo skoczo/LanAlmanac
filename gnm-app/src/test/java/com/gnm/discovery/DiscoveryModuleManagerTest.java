@@ -18,16 +18,15 @@ class DiscoveryModuleManagerTest {
         List<DiscoveryModuleStatus> modules = moduleManager.getAllModuleStatuses();
         Assertions.assertTrue(modules.size() >= 3);
 
-        moduleManager.updateStatus(
-                "passive-sniffer", Status.RUNNING, "Nasłuchiwanie pasywne aktywne");
+        moduleManager.updateStatus("passive-sniffer", Status.RUNNING, "Passive listening active");
         DiscoveryModuleStatus mod = moduleManager.getModuleStatus("passive-sniffer");
         Assertions.assertNotNull(mod);
         Assertions.assertEquals(Status.RUNNING, mod.status);
-        Assertions.assertEquals("Nasłuchiwanie pasywne aktywne", mod.currentActivity);
+        Assertions.assertEquals("Passive listening active", mod.currentActivity);
 
-        moduleManager.updateError("passive-sniffer", "Brak uprawnień");
+        moduleManager.updateError("passive-sniffer", "Insufficient permissions");
         mod = moduleManager.getModuleStatus("passive-sniffer");
         Assertions.assertEquals(Status.ERROR, mod.status);
-        Assertions.assertEquals("Brak uprawnień", mod.errorMessage);
+        Assertions.assertEquals("Insufficient permissions", mod.errorMessage);
     }
 }

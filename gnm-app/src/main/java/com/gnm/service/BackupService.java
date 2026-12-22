@@ -138,11 +138,11 @@ public class BackupService {
     @jakarta.inject.Inject java.time.Clock clock;
     @jakarta.inject.Inject com.gnm.audit.AuditService auditService;
 
-    void setToolRunnerForTest(PgToolRunner runner) {
+    public void setToolRunnerForTest(PgToolRunner runner) {
         this.toolRunnerOverride = runner;
     }
 
-    void resetToolRunnerForTest() {
+    public void resetToolRunnerForTest() {
         this.toolRunnerOverride = null;
         this.restarterOverride = null;
         this.keysDirOverride = null;

@@ -608,14 +608,15 @@ public class DeviceIdentityManager {
             // claiming this IP
             enforceIpUniqueness(sighting.ipAddress, null);
 
+            Instant seenAt = sighting.observedAt != null ? sighting.observedAt : Instant.now();
             PhysicalDevice newDevice = new PhysicalDevice();
             newDevice.displayName =
                     resolvedHostname != null
                             ? resolvedHostname
                             : "Discovered Host " + sighting.ipAddress;
             newDevice.deviceType = DeviceType.IOT; // Default type
-            newDevice.firstSeen = sighting.observedAt;
-            newDevice.lastSeen = sighting.observedAt;
+            newDevice.firstSeen = seenAt;
+            newDevice.lastSeen = seenAt;
             newDevice.status = DeviceStatus.ONLINE;
             newDevice.confidenceScore = 1.0;
             newDevice.persistAndFlush();
@@ -624,8 +625,8 @@ public class DeviceIdentityManager {
             newId.physicalDevice = newDevice;
             newId.ipAddress = sighting.ipAddress;
             newId.macAddress = sighting.macAddress;
-            newId.firstSeen = sighting.observedAt;
-            newId.lastSeen = sighting.observedAt;
+            newId.firstSeen = seenAt;
+            newId.lastSeen = seenAt;
             newId.current = true;
             newId.hostname = resolvedHostname;
             newId.persistAndFlush();

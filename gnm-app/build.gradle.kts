@@ -86,6 +86,13 @@ tasks.withType<JavaCompile> {
 
 tasks.withType<Test> {
     ignoreFailures = false
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showExceptions = true
+        showCauses = true
+        showStackTraces = true
+    }
     useJUnitPlatform {
         if (!project.hasProperty("includeE2E")) {
             excludeTags("e2e")

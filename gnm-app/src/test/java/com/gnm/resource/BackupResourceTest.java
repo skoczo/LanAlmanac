@@ -5,14 +5,25 @@ import static org.hamcrest.Matchers.anyOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 
+import com.gnm.service.BackupService;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
+import jakarta.inject.Inject;
+import java.io.IOException;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class BackupResourceTest {
+
+    @Inject BackupService backupService;
+
+    @AfterEach
+    void cleanup() {
+        backupService.resetToolRunnerForTest();
+    }
 
     @Test
     void testDownloadBackupUnauthorized() {
@@ -58,6 +69,10 @@ class BackupResourceTest {
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testDownloadBackupFailsLoudlyWhenPgDumpMissing() {
+        backupService.setToolRunnerForTest(
+                (cmd, env, pgPassContent, timeoutSec) -> {
+                    throw new IOException("Cannot run program pg_dump: not found");
+                });
         given().contentType(ContentType.JSON)
                 .body(Map.of("password", "testpassword123"))
                 .when()
