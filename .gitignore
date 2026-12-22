@@ -73,3 +73,7 @@ frontend/*.tsbuildinfo
 # --- Test Caches ---
 .jqwik-database
 **/.jqwik-database
+
+# --- Test Caches ---
+.jqwik-database
+**/.jqwik-database
