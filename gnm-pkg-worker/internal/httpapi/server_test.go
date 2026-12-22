@@ -4,11 +4,29 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/skoczo/LanAlmanac/gnm-pkg-worker/internal/auth"
 )
+
+func TestRemoteCommandEndpointsRequireAuthentication(t *testing.T) {
+	handler, err := NewHandler(Config{AuthSecret: []byte("0123456789abcdef0123456789abcdef")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v1/probe", "/v1/inventory", "/v1/updates/check", "/v1/patch/execute"} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("expected authentication to reject request, got %d", rec.Code)
+			}
+		})
+	}
+}
 
 func TestHealthCertProofSurvivesCallerSecretZeroization(t *testing.T) {
 	originalSecret := []byte("0123456789abcdef0123456789abcdef")

@@ -241,19 +241,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     if (!response.ok) {
-      let errorMsg = await response.text()
-      try {
-        const json = JSON.parse(errorMsg)
-        errorMsg = json.message || json.error || errorMsg
-      } catch {
-        if (errorMsg.includes('<html') || errorMsg.includes('<body')) {
-          const match = errorMsg.match(/<h[1-3][^>]*>(.*?)<\/h[1-3]>/i)
-          errorMsg = match
-            ? match[1].replace(/<[^>]+>/g, '').trim()
-            : `Server returned ${response.status} ${response.statusText || 'Error'}`
+      const fallback = `Request failed with status ${response.status}`
+      const mediaType = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase()
+      if (mediaType === 'application/json' || mediaType?.endsWith('+json')) {
+        const body: unknown = await response.json().catch(() => null)
+        if (body !== null && typeof body === 'object') {
+          const { message, error } = body as Record<string, unknown>
+          // API error details are plain text. Never extract messages from proxy HTML pages.
+          const detail = [message, error].find(value => typeof value === 'string' && value.trim())
+          if (typeof detail === 'string') throw new Error(detail)
         }
       }
-      throw new Error(errorMsg || `Request failed with status ${response.status}`)
+      throw new Error(fallback)
     }
 
     const text = await response.text();

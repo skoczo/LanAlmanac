@@ -216,8 +216,9 @@ public class BackupArchiveCryptoHelper {
             if (fis.readNBytes(salt, 0, SALT_LENGTH) != SALT_LENGTH) {
                 throw new IllegalArgumentException("Invalid backup file: missing salt");
             }
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            if (fis.readNBytes(iv, 0, GCM_IV_LENGTH) != GCM_IV_LENGTH) {
+            // Decryption must reuse the per-archive IV written by encryptFile, not generate one.
+            byte[] iv = fis.readNBytes(GCM_IV_LENGTH);
+            if (iv.length != GCM_IV_LENGTH) {
                 throw new IllegalArgumentException("Invalid backup file: missing IV");
             }
             kekBytes = deriveKek(password, salt);

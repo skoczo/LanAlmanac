@@ -28,7 +28,7 @@ const TestConsumer = ({
   return <div>{done ? 'done' : 'pending'}</div>
 }
 
-describe('AuthProvider apiClient 401 handling', () => {
+describe('AuthProvider apiClient error handling', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     sessionStorage.clear()
@@ -62,6 +62,29 @@ describe('AuthProvider apiClient 401 handling', () => {
 
     expect(onResult).toHaveBeenCalledWith('Invalid server passcode')
     expect(sessionStorage.getItem('gnm_token')).toBe('fake-jwt-token')
+  })
+
+  it.each([
+    ['text/html', '<!DOCTYPE html><HTML><H1>Proxy error</H1></HTML>'],
+    ['text/plain', '<body><h1>Mislabeled proxy error</h1></body>'],
+    ['application/json', '{"message":{"unexpected":"object"}}'],
+    ['application/json', '{broken JSON'],
+  ])('uses a status-only fallback for unusable %s error bodies', async (contentType, body) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (input === '/api/settings/public/oidc') {
+        return new Response(JSON.stringify({ enabled: 'false' }), { status: 200 })
+      }
+      return new Response(body, { status: 502, headers: { 'Content-Type': contentType } })
+    })
+
+    const onResult = vi.fn()
+    render(
+      <AuthProvider>
+        <TestConsumer url="/api/devices" onResult={onResult} />
+      </AuthProvider>
+    )
+
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith('Request failed with status 502'))
   })
 
   it('logs out on 401 from non-vault endpoints', async () => {
