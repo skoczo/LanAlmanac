@@ -1,28 +1,25 @@
 package com.gnm;
 
-import io.quarkus.test.junit.QuarkusTest;
-import jakarta.inject.Inject;
-import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.AfterEach;
-
-import java.nio.file.Path;
-import java.nio.file.Files;
-import java.time.Instant;
-import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
 
 import com.gnm.model.*;
 import com.gnm.model.enums.*;
 import com.gnm.service.BackupService;
-
-import static org.junit.jupiter.api.Assertions.*;
+import io.quarkus.test.junit.QuarkusTest;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 @org.junit.jupiter.api.Tag("e2e")
 class E2EBackupTest {
 
-    @Inject
-    BackupService backupService;
+    @Inject BackupService backupService;
 
     @AfterEach
     @Transactional
@@ -37,23 +34,24 @@ class E2EBackupTest {
     @Test
     void testFullE2EBackupAndRestore() throws Exception {
         // Skip test if pg_dump is not available
-        org.junit.jupiter.api.Assumptions.assumeTrue(isCommandAvailable("pg_dump"), "pg_dump is required for this test");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                isCommandAvailable("pg_dump"), "pg_dump is required for this test");
 
         // 1. Full Configuration (Create devices, identities, credentials, links)
         createEntities();
 
         long initialDeviceCount = PhysicalDevice.count();
         assertTrue(initialDeviceCount > 0, "Should have created some devices");
-        
+
         // Save to verify after
         List<PhysicalDevice> initialDevices = PhysicalDevice.listAll();
 
         // 2. Create Backup
         String password = "super_secure_password_123";
         Path backupFile = backupService.createBackup(password);
-        
+
         assertTrue(Files.exists(backupFile), "Backup file should be created");
-        
+
         // 3. Delete Everything
         cleanup(); // Calls the Transactional deletion
         assertEquals(0, PhysicalDevice.count(), "All devices should be deleted");
@@ -62,19 +60,23 @@ class E2EBackupTest {
         backupService.restoreBackup(backupFile, password);
 
         // 5. Verification
-        assertEquals(initialDeviceCount, PhysicalDevice.count(), "Device count should match after restore");
+        assertEquals(
+                initialDeviceCount,
+                PhysicalDevice.count(),
+                "Device count should match after restore");
         List<PhysicalDevice> restoredDevices = PhysicalDevice.listAll();
-        
-        boolean foundDev1 = restoredDevices.stream().anyMatch(d -> d.displayName.equals("Core Router E2E"));
+
+        boolean foundDev1 =
+                restoredDevices.stream().anyMatch(d -> d.displayName.equals("Core Router E2E"));
         assertTrue(foundDev1, "Core Router E2E should exist in the restored DB");
-        
+
         long linksCount = NetworkLink.count();
         assertEquals(1, linksCount, "There should be exactly 1 network link restored");
-        
+
         // Clean up the backup file
         Files.deleteIfExists(backupFile);
     }
-    
+
     @Transactional
     void createEntities() {
         PhysicalDevice dev1 = new PhysicalDevice();
@@ -99,13 +101,13 @@ class E2EBackupTest {
         cred1.label = "SSH Admin";
         cred1.credentialType = CredentialType.PASSWORD;
         cred1.username = "admin";
-        cred1.encryptedPayload = new byte[]{1,2,3}; // Fake
-        cred1.noncePayload = new byte[]{4,5,6}; // Fake
+        cred1.encryptedPayload = new byte[] {1, 2, 3}; // Fake
+        cred1.noncePayload = new byte[] {4, 5, 6}; // Fake
         cred1.physicalDevice = dev1;
         cred1.createdAt = Instant.now();
         cred1.updatedAt = Instant.now();
         cred1.persist();
-        
+
         PhysicalDevice dev2 = new PhysicalDevice();
         dev2.displayName = "Switch E2E";
         dev2.deviceType = DeviceType.SWITCH;
@@ -125,7 +127,7 @@ class E2EBackupTest {
         link.lastVerified = Instant.now();
         link.persist();
     }
-    
+
     private boolean isCommandAvailable(String command) {
         try {
             Process process = new ProcessBuilder(command, "--version").start();

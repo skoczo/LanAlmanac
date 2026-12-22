@@ -133,4 +133,3 @@ public final class OsProfileDtos {
     public record WorkerHealthStatusDto(
             boolean reachable, HealthResponse workerHealth, String errorMessage) {}
 }
-

@@ -45,10 +45,12 @@ func TestHealthEndpoint_ReturnsContractMetadata(t *testing.T) {
 	}
 
 	ts := strconv.FormatInt(fixedNow.Unix(), 10)
-	sig := auth.ComputeSignature([]byte(testWorkerSecret), http.MethodGet, "/v1/health", ts, nil)
+	nonce := "health-metadata-nonce-1"
+	sig := auth.ComputeSignatureWithNonce([]byte(testWorkerSecret), http.MethodGet, "/v1/health", ts, nonce, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
 	req.Header.Set(auth.HeaderTimestamp, ts)
+	req.Header.Set(auth.HeaderNonce, nonce)
 	req.Header.Set(auth.HeaderSignature, sig)
 
 	rec := httptest.NewRecorder()
@@ -81,10 +83,46 @@ func TestHealthEndpoint_ReturnsContractMetadata(t *testing.T) {
 	if len(resp.SupportedParsers) != 4 {
 		t.Errorf("supportedParsers = %v, want 4 parsers", resp.SupportedParsers)
 	}
-	if len(resp.SupportedElevationModes) != 2 ||
+	if len(resp.SupportedElevationModes) != 5 ||
 		resp.SupportedElevationModes[0] != "NONE" ||
-		resp.SupportedElevationModes[1] != "SUDO_NOPASSWD" {
-		t.Errorf("supportedElevationModes = %v, want [NONE SUDO_NOPASSWD]", resp.SupportedElevationModes)
+		resp.SupportedElevationModes[1] != "SUDO" {
+		t.Errorf("supportedElevationModes = %v, want [NONE SUDO CUSTOM SUDO_NOPASSWD SUDO_PASSWORD]", resp.SupportedElevationModes)
+	}
+}
+
+func TestHealthEndpoint_ReturnsCertProofOnChallenge(t *testing.T) {
+	fixedNow := time.Unix(1700000000, 0).UTC()
+	certFP := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	handler, err := NewHandler(Config{
+		AuthSecret:       []byte(testWorkerSecret),
+		WorkerVersion:    "0.1.0-test",
+		TLSCertSHA256Hex: certFP,
+		NowFn:            func() time.Time { return fixedNow },
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	ts := strconv.FormatInt(fixedNow.Unix(), 10)
+	nonce := "health-challenge-nonce-1"
+	challenge := "challenge-abcdef1234567890"
+	sig := auth.ComputeSignatureWithNonce([]byte(testWorkerSecret), http.MethodGet, "/v1/health", ts, nonce, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+	req.Header.Set(auth.HeaderTimestamp, ts)
+	req.Header.Set(auth.HeaderNonce, nonce)
+	req.Header.Set(auth.HeaderSignature, sig)
+	req.Header.Set(auth.HeaderChallenge, challenge)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+	wantProof := auth.ComputeCertProof([]byte(testWorkerSecret), certFP, challenge)
+	if got := rec.Header().Get(auth.HeaderCertProof); got != wantProof {
+		t.Fatalf("X-GNM-Cert-Proof = %q, want %q", got, wantProof)
 	}
 }
 

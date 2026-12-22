@@ -22,4 +22,3 @@ public final class OsProfileSpecs {
     public record VulnerabilitySpec(
             boolean enabled, String osvEcosystemTemplate, String queryField) {}
 }
-

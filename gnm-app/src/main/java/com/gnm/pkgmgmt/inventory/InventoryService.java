@@ -50,13 +50,14 @@ public class InventoryService {
         }
         return lockManager.withDeviceLock(
                 deviceId,
-                Duration.ofMinutes(10),
+                Duration.ofMinutes(35),
                 () -> {
                     ScanContext ctx =
                             QuarkusTransaction.requiringNew()
                                     .call(
                                             () -> {
-                                                PhysicalDevice device = PhysicalDevice.findById(deviceId);
+                                                PhysicalDevice device =
+                                                        PhysicalDevice.findById(deviceId);
                                                 if (device == null) {
                                                     throw new IllegalArgumentException(
                                                             "Device not found: " + deviceId);
@@ -77,7 +78,9 @@ public class InventoryService {
                                 workerClient.collectInventory(
                                         ctx.device(),
                                         ctx.profile().environmentVars,
-                                        ctx.device().osFacts != null ? ctx.device().osFacts : Map.of(),
+                                        ctx.device().osFacts != null
+                                                ? ctx.device().osFacts
+                                                : Map.of(),
                                         ctx.profile().inventorySpec,
                                         ctx.profile().privilegeSpec,
                                         null);
@@ -85,11 +88,15 @@ public class InventoryService {
                         return QuarkusTransaction.requiringNew()
                                 .call(
                                         () -> {
-                                            PhysicalDevice device = PhysicalDevice.findById(deviceId);
-                                            DevicePackageScan scan = DevicePackageScan.findById(ctx.scanId());
-                                            OsProfile profile = OsProfile.findById(ctx.profile().id);
+                                            PhysicalDevice device =
+                                                    PhysicalDevice.findById(deviceId);
+                                            DevicePackageScan scan =
+                                                    DevicePackageScan.findById(ctx.scanId());
+                                            OsProfile profile =
+                                                    OsProfile.findById(ctx.profile().id);
                                             List<DevicePackage> existing =
-                                                    DevicePackage.list("physicalDevice.id", deviceId);
+                                                    DevicePackage.list(
+                                                            "physicalDevice.id", deviceId);
                                             reconcilePackages(
                                                     device,
                                                     profile,
@@ -117,7 +124,8 @@ public class InventoryService {
                         QuarkusTransaction.requiringNew()
                                 .run(
                                         () -> {
-                                            DevicePackageScan scan = DevicePackageScan.findById(ctx.scanId());
+                                            DevicePackageScan scan =
+                                                    DevicePackageScan.findById(ctx.scanId());
                                             if (scan != null) {
                                                 scan.status = "FAILED";
                                                 scan.errorCode = e.errorCode();
@@ -131,7 +139,8 @@ public class InventoryService {
                         QuarkusTransaction.requiringNew()
                                 .run(
                                         () -> {
-                                            DevicePackageScan scan = DevicePackageScan.findById(ctx.scanId());
+                                            DevicePackageScan scan =
+                                                    DevicePackageScan.findById(ctx.scanId());
                                             if (scan != null) {
                                                 scan.status = "FAILED";
                                                 scan.errorCode = "INVENTORY_ERROR";
@@ -151,7 +160,8 @@ public class InventoryService {
     private record ScanContext(PhysicalDevice device, OsProfile profile, UUID scanId) {}
 
     /**
-     * In-memory execution entry point for deterministic unit testing without a live Panache session.
+     * In-memory execution entry point for deterministic unit testing without a live Panache
+     * session.
      */
     public DevicePackageScan executeScanInMemory(
             PhysicalDevice device, List<DevicePackage> mutableStore) {
@@ -290,9 +300,7 @@ public class InventoryService {
         OsProfile detected = discoveryService.detectAndAssign(device);
         if (detected == null) {
             throw new PkgWorkerException(
-                    "UNSUPPORTED_OS",
-                    "No matching OS profile found for device",
-                    422);
+                    "UNSUPPORTED_OS", "No matching OS profile found for device", 422);
         }
         return detected;
     }
@@ -301,4 +309,3 @@ public class InventoryService {
         return name + "\0" + (arch != null ? arch : "");
     }
 }
-

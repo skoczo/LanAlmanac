@@ -1,10 +1,10 @@
 package com.gnm.model;
 
+import com.gnm.model.enums.DiscoveryProtocol;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
-import com.gnm.model.enums.DiscoveryProtocol;
 
 @Entity
 @Table(name = "network_link")

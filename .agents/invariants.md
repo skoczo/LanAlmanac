@@ -11,7 +11,8 @@ the conflict instead of working around it. Maximum file size: 100 lines. Do not 
    (zero direct DB/Vault access, zero public port exposure, no arbitrary microservices).
 2. Java 21. Concurrency via virtual threads and `StructuredTaskScope`.
    Forbidden: `new Thread(...)`, `Executors.newCachedThreadPool()`, `newFixedThreadPool`, `ManagedExecutor`.
-   Allowed: `Executors.newVirtualThreadPerTaskExecutor()`, `Thread.startVirtualThread`.
+   Allowed: `Executors.newVirtualThreadPerTaskExecutor()`, `Thread.startVirtualThread`, and a single
+   dedicated daemon `Thread.ofPlatform()` strictly for native JNA `libpcap` capture (`PassivePacketListener`).
 3. PostgreSQL + TimescaleDB. Schema changes strictly via Flyway migrations — never `schema-management`.
 4. Every JPA entity returned over REST must go through a DTO. Request bodies must never be JPA entities.
 5. All code, logs, error messages, documentation, and UI text must be strictly in English.

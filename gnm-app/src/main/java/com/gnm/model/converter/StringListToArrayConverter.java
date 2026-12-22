@@ -25,4 +25,3 @@ public class StringListToArrayConverter implements AttributeConverter<List<Strin
         return new ArrayList<>(Arrays.asList(dbData));
     }
 }
-

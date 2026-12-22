@@ -15,7 +15,6 @@ import com.gnm.pkgmgmt.dto.PackageManagementDtos.DevicePackageScheduleUpdateRequ
 import com.gnm.pkgmgmt.dto.PackageManagementDtos.DeviceVulnerabilityDto;
 import com.gnm.pkgmgmt.dto.PackageManagementDtos.PatchJobCreateRequest;
 import com.gnm.pkgmgmt.dto.PackageManagementDtos.PatchJobDto;
-import com.gnm.pkgmgmt.dto.PackageManagementDtos.SudoersSnippetDto;
 import com.gnm.pkgmgmt.inventory.CycloneDxExportService;
 import com.gnm.pkgmgmt.inventory.DevicePackage;
 import com.gnm.pkgmgmt.inventory.DevicePackageScan;
@@ -27,7 +26,6 @@ import com.gnm.pkgmgmt.profile.OsProfile;
 import com.gnm.pkgmgmt.schedule.CronScheduleCalculator;
 import com.gnm.pkgmgmt.schedule.DevicePackageSchedule;
 import com.gnm.pkgmgmt.updates.DeviceAvailableUpdate;
-import com.gnm.pkgmgmt.updates.SudoersSnippetGenerator;
 import com.gnm.pkgmgmt.updates.UpdateCheckService;
 import com.gnm.pkgmgmt.vulnerability.DeviceVulnerability;
 import com.gnm.pkgmgmt.vulnerability.VulnerabilityAssessmentService;
@@ -68,11 +66,12 @@ public class DevicePackageResource {
     private final OsDiscoveryService osDiscoveryService;
     private final VulnerabilityAssessmentService vulnerabilityService;
     private final UpdateCheckService updateCheckService;
-    private final SudoersSnippetGenerator sudoersSnippetGenerator;
     private final CredentialResolver credentialResolver;
     private final CronScheduleCalculator cronCalculator;
     private final SecurityIdentity securityIdentity;
     private final PatchJobService patchJobService;
+
+    @Inject com.gnm.auth.AccessPolicy accessPolicy;
 
     @Inject
     public DevicePackageResource(
@@ -81,7 +80,6 @@ public class DevicePackageResource {
             OsDiscoveryService osDiscoveryService,
             VulnerabilityAssessmentService vulnerabilityService,
             UpdateCheckService updateCheckService,
-            SudoersSnippetGenerator sudoersSnippetGenerator,
             CredentialResolver credentialResolver,
             CronScheduleCalculator cronCalculator,
             SecurityIdentity securityIdentity,
@@ -91,17 +89,23 @@ public class DevicePackageResource {
         this.osDiscoveryService = osDiscoveryService;
         this.vulnerabilityService = vulnerabilityService;
         this.updateCheckService = updateCheckService;
-        this.sudoersSnippetGenerator = sudoersSnippetGenerator;
         this.credentialResolver = credentialResolver;
         this.cronCalculator = cronCalculator;
         this.securityIdentity = securityIdentity;
         this.patchJobService = patchJobService;
     }
 
+    private void requireDevicePermission(UUID deviceId, String permission) {
+        if (accessPolicy != null) {
+            accessPolicy.requireCan(securityIdentity, permission, deviceId);
+        }
+    }
+
     @GET
     @Path("/os-profile")
     @Transactional
     public Response getOsProfileStatus(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -115,6 +119,7 @@ public class DevicePackageResource {
     @Transactional
     public Response updateOsProfileAssignment(
             @PathParam("id") UUID deviceId, DeviceOsProfileAssignmentRequest req) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_EDIT);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -146,6 +151,7 @@ public class DevicePackageResource {
     @RolesAllowed({"gnm-admin", "gnm-operator"})
     @Transactional
     public Response detectOsProfile(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_EDIT);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -170,6 +176,7 @@ public class DevicePackageResource {
             @QueryParam("q") String query,
             @QueryParam("vulnerableOnly") boolean vulnerableOnly,
             @QueryParam("updatesOnly") boolean updatesOnly) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -177,8 +184,7 @@ public class DevicePackageResource {
 
         List<DevicePackage> packages = DevicePackage.list("physicalDevice.id", deviceId);
         List<DeviceVulnerability> openVulns =
-                DeviceVulnerability.list(
-                        "physicalDevice.id = ?1 and status = 'OPEN'", deviceId);
+                DeviceVulnerability.list("physicalDevice.id = ?1 and status = 'OPEN'", deviceId);
         List<DeviceAvailableUpdate> updates =
                 DeviceAvailableUpdate.list("physicalDevice.id", deviceId);
 
@@ -201,7 +207,9 @@ public class DevicePackageResource {
                                 p ->
                                         qLower.isEmpty()
                                                 || p.name.toLowerCase(Locale.ROOT).contains(qLower)
-                                                || p.version.toLowerCase(Locale.ROOT).contains(qLower)
+                                                || p.version
+                                                        .toLowerCase(Locale.ROOT)
+                                                        .contains(qLower)
                                                 || p.sourceName
                                                         .toLowerCase(Locale.ROOT)
                                                         .contains(qLower))
@@ -228,6 +236,7 @@ public class DevicePackageResource {
     @Path("/packages/scan")
     @RolesAllowed({"gnm-admin", "gnm-operator"})
     public Response triggerInventoryScan(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.PACKAGE_INVENTORY);
         try {
             DevicePackageScan scan = inventoryService.scanDevice(deviceId);
             return Response.ok(DevicePackageScanDto.fromEntity(scan)).build();
@@ -248,6 +257,7 @@ public class DevicePackageResource {
     @Path("/sbom")
     @Transactional
     public Response exportCycloneDxSbom(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -270,6 +280,7 @@ public class DevicePackageResource {
             @QueryParam("status") String statusFilter,
             @QueryParam("severity") String severityFilter,
             @QueryParam("fixAvailable") Boolean fixAvailableFilter) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -294,12 +305,9 @@ public class DevicePackageResource {
             params.put("fixAvailable", fixAvailableFilter);
         }
 
-        List<DeviceVulnerability> vulns =
-                DeviceVulnerability.find(query.toString(), params).list();
+        List<DeviceVulnerability> vulns = DeviceVulnerability.find(query.toString(), params).list();
         List<DeviceVulnerabilityDto> dtos =
-                vulns.stream()
-                        .map(DeviceVulnerabilityDto::fromEntity)
-                        .toList();
+                vulns.stream().map(DeviceVulnerabilityDto::fromEntity).toList();
         return Response.ok(dtos).build();
     }
 
@@ -307,6 +315,7 @@ public class DevicePackageResource {
     @Path("/vulnerabilities/scan")
     @RolesAllowed({"gnm-admin", "gnm-operator"})
     public Response triggerVulnerabilityScan(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.PACKAGE_INVENTORY);
         try {
             List<DeviceVulnerability> vulns = vulnerabilityService.assessDevice(deviceId);
             return Response.ok(vulns.stream().map(DeviceVulnerabilityDto::fromEntity).toList())
@@ -324,6 +333,7 @@ public class DevicePackageResource {
     @Path("/updates")
     @Transactional
     public Response getDeviceAvailableUpdates(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -332,8 +342,7 @@ public class DevicePackageResource {
                 DeviceAvailableUpdate.list(
                         "physicalDevice.id = ?1 order by packageName asc", deviceId);
         List<DeviceVulnerability> openVulns =
-                DeviceVulnerability.list(
-                        "physicalDevice.id = ?1 and status = 'OPEN'", deviceId);
+                DeviceVulnerability.list("physicalDevice.id = ?1 and status = 'OPEN'", deviceId);
 
         return Response.ok(mapUpdatesWithAdvisories(updates, openVulns)).build();
     }
@@ -342,8 +351,8 @@ public class DevicePackageResource {
     @Path("/updates/check")
     @RolesAllowed({"gnm-admin", "gnm-operator"})
     public Response triggerUpdateCheck(
-            @PathParam("id") UUID deviceId,
-            @QueryParam("skipRefresh") boolean skipRefresh) {
+            @PathParam("id") UUID deviceId, @QueryParam("skipRefresh") boolean skipRefresh) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.PACKAGE_INVENTORY);
         try {
             List<DeviceAvailableUpdate> updates =
                     updateCheckService.checkDeviceUpdates(deviceId, skipRefresh);
@@ -364,53 +373,16 @@ public class DevicePackageResource {
         }
     }
 
-    @GET
-    @Path("/sudoers")
-    @Transactional
-    public Response getSudoersSnippet(@PathParam("id") UUID deviceId) {
-        PhysicalDevice device = PhysicalDevice.findById(deviceId);
-        if (device == null) {
-            return Response.status(Response.Status.NOT_FOUND).build();
-        }
-        if (device.osProfile == null) {
-            return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(Map.of(KEY_ERROR, "Detect or assign an OS profile first"))
-                    .build();
-        }
-        List<ResolvedCandidate> candidates = credentialResolver.resolveCandidates(device);
-        String username =
-                !candidates.isEmpty()
-                                && candidates.get(0).credential().username != null
-                                && !candidates.get(0).credential().username.isBlank()
-                        ? candidates.get(0).credential().username.trim()
-                        : "lanalmanac";
-        try {
-            String snippet = sudoersSnippetGenerator.generate(username, device.osProfile);
-            return Response.ok(
-                            new SudoersSnippetDto(
-                                    username,
-                                    device.osProfile.slug,
-                                    device.osProfile.displayName,
-                                    snippet))
-                    .build();
-        } catch (IllegalArgumentException e) {
-            return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(Map.of(KEY_ERROR, e.getMessage()))
-                    .build();
-        }
-    }
-
     @POST
     @Path("/patch-jobs")
     @RolesAllowed({"gnm-admin", "gnm-operator"})
-    public Response startPatchJob(
-            @PathParam("id") UUID deviceId, PatchJobCreateRequest req) {
+    public Response startPatchJob(@PathParam("id") UUID deviceId, PatchJobCreateRequest req) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.PACKAGE_PATCH);
         try {
             String mode = req != null ? req.mode() : "FULL_UPGRADE";
             List<String> packages = req != null ? req.packages() : List.of();
             PatchJob job =
-                    patchJobService.startAsyncPatchJob(
-                            deviceId, mode, packages, currentActor());
+                    patchJobService.startAsyncPatchJob(deviceId, mode, packages, currentActor());
             return Response.status(Response.Status.ACCEPTED)
                     .entity(PatchJobDto.fromEntity(job))
                     .build();
@@ -429,9 +401,9 @@ public class DevicePackageResource {
     @Path("/patch-jobs")
     @Transactional
     public List<PatchJobDto> listDevicePatchJobs(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         List<PatchJob> jobs =
-                PatchJob.list(
-                        "physicalDevice.id = ?1 order by createdAt desc", deviceId);
+                PatchJob.list("physicalDevice.id = ?1 order by createdAt desc", deviceId);
         return jobs.stream().map(PatchJobDto::fromEntity).toList();
     }
 
@@ -449,6 +421,7 @@ public class DevicePackageResource {
     @Path("/package-schedule")
     @Transactional
     public Response getPackageSchedule(@PathParam("id") UUID deviceId) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_VIEW);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -461,10 +434,7 @@ public class DevicePackageResource {
         }
         List<java.time.Instant> preview =
                 cronCalculator.previewNextExecutions(
-                        schedule.inventoryCron,
-                        schedule.timezone,
-                        java.time.Instant.now(),
-                        3);
+                        schedule.inventoryCron, schedule.timezone, java.time.Instant.now(), 3);
         return Response.ok(DevicePackageScheduleDto.fromEntity(schedule, preview)).build();
     }
 
@@ -474,6 +444,7 @@ public class DevicePackageResource {
     @Transactional
     public Response updatePackageSchedule(
             @PathParam("id") UUID deviceId, DevicePackageScheduleUpdateRequest req) {
+        requireDevicePermission(deviceId, com.gnm.auth.Permissions.DEVICE_EDIT);
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -568,10 +539,8 @@ public class DevicePackageResource {
 
     private DeviceOsProfileStatusDto buildOsProfileStatus(PhysicalDevice device) {
         List<ResolvedCandidate> candidates = credentialResolver.resolveCandidates(device);
-        String credUsername =
-                candidates.isEmpty() ? null : candidates.get(0).credential().username;
-        String credSource =
-                candidates.isEmpty() ? "NONE" : candidates.get(0).resolutionSource();
+        String credUsername = candidates.isEmpty() ? null : candidates.get(0).credential().username;
+        String credSource = candidates.isEmpty() ? "NONE" : candidates.get(0).resolutionSource();
         boolean trusted =
                 CredentialResolver.findSshService(device)
                         .map((NetworkService s) -> Boolean.TRUE.equals(s.sshHostKeyTrusted))
@@ -596,14 +565,21 @@ public class DevicePackageResource {
             root = root.getCause();
             if (root instanceof PkgWorkerException pwe) {
                 return Response.status(pwe.httpStatus())
-                        .entity(Map.of(KEY_ERROR_CODE, pwe.errorCode(), KEY_ERROR, pwe.getMessage()))
+                        .entity(
+                                Map.of(
+                                        KEY_ERROR_CODE,
+                                        pwe.errorCode(),
+                                        KEY_ERROR,
+                                        pwe.getMessage()))
                         .build();
             }
         }
-        String msg = root.getMessage() != null && !root.getMessage().isBlank() ? root.getMessage() : e.getMessage();
+        String msg =
+                root.getMessage() != null && !root.getMessage().isBlank()
+                        ? root.getMessage()
+                        : e.getMessage();
         return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                 .entity(Map.of(KEY_ERROR, msg != null && !msg.isBlank() ? msg : fallbackMessage))
                 .build();
     }
 }
-

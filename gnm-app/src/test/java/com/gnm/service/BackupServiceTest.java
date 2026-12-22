@@ -1,5 +1,7 @@
 package com.gnm.service;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.gnm.dto.backup.LanAlmanacBackup;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.enums.DeviceStatus;
@@ -7,20 +9,16 @@ import com.gnm.model.enums.DeviceType;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.Test;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class BackupServiceTest {
 
-    @Inject
-    BackupService backupService;
+    @Inject BackupService backupService;
 
     @Test
     @Transactional
@@ -59,18 +57,30 @@ class BackupServiceTest {
         Path dummyKey = keysDir.resolve("dummy.key");
         Files.writeString(dummyKey, "dummy_content");
 
+        backupService.setToolRunnerForTest(
+                (cmd, env, pgPassContent, timeoutSec) -> {
+                    int fIdx = cmd.indexOf("-f");
+                    if (fIdx >= 0 && fIdx + 1 < cmd.size()) {
+                        Files.writeString(Path.of(cmd.get(fIdx + 1)), "-- test dump\nSELECT 1;\n");
+                    }
+                    return 0;
+                });
         try {
-            Path encryptedBackup = backupService.createBackup("test_password123");
+            Path encryptedBackup = backupService.createBackup("test_password123".toCharArray());
             assertTrue(Files.exists(encryptedBackup));
             assertTrue(Files.size(encryptedBackup) > 0);
 
             // Test restoring with incorrect password fails
-            assertThrows(IllegalArgumentException.class, () -> {
-                backupService.restoreBackup(encryptedBackup, "wrong_password");
-            });
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> {
+                        backupService.restoreBackup(
+                                encryptedBackup, "wrong_password".toCharArray());
+                    });
 
             Files.deleteIfExists(encryptedBackup);
         } finally {
+            backupService.resetToolRunnerForTest();
             Files.deleteIfExists(dummyKey);
         }
     }

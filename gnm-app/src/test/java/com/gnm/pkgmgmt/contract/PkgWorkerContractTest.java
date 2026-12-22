@@ -144,10 +144,18 @@ class PkgWorkerContractTest {
             throws IOException {
         byte[] body = exchange.getRequestBody().readAllBytes();
         String ts = exchange.getRequestHeaders().getFirst(PkgWorkerHmacSigner.HEADER_TIMESTAMP);
+        String nonce = exchange.getRequestHeaders().getFirst(PkgWorkerHmacSigner.HEADER_NONCE);
         String sig = exchange.getRequestHeaders().getFirst(PkgWorkerHmacSigner.HEADER_SIGNATURE);
+        if (nonce == null || nonce.isBlank()) {
+            respondJson(
+                    exchange,
+                    401,
+                    "{\"errorCode\":\"UNAUTHORIZED\",\"message\":\"missing nonce\"}");
+            return false;
+        }
         String expected =
                 PkgWorkerHmacSigner.computeSignature(
-                        SECRET.getBytes(StandardCharsets.UTF_8), method, path, ts, body);
+                        SECRET.getBytes(StandardCharsets.UTF_8), method, path, ts, nonce, body);
         if (!expected.equals(sig)) {
             respondJson(exchange, 401, "{\"errorCode\":\"UNAUTHORIZED\",\"message\":\"bad hmac\"}");
             return false;
@@ -205,7 +213,8 @@ class PkgWorkerContractTest {
         assertEquals(TRUSTED_FP, fp.fingerprintSha256());
 
         PhysicalDevice device = buildDevice();
-        PrivilegeSpec priv = new PrivilegeSpec("SUDO_NOPASSWD", "sudo -n {{command}}", null, List.of());
+        PrivilegeSpec priv =
+                new PrivilegeSpec("SUDO_NOPASSWD", "sudo -n {{command}}", null, List.of());
         LockSpec lock = new LockSpec(List.of(100), "lock", 3, List.of(15));
 
         InventoryResponse inv =
@@ -277,4 +286,3 @@ class PkgWorkerContractTest {
         assertNotNull(frames.get(1).line());
     }
 }
-

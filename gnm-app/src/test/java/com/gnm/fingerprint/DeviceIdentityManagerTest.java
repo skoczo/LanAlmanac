@@ -1,23 +1,21 @@
 package com.gnm.fingerprint;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.gnm.model.*;
 import com.gnm.model.enums.DeviceStatus;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class DeviceIdentityManagerTest {
 
-    @Inject
-    DeviceIdentityManager identityManager;
+    @Inject DeviceIdentityManager identityManager;
 
     @BeforeEach
     @Transactional
@@ -79,19 +77,22 @@ class DeviceIdentityManagerTest {
         identityManager.saveSightingInTransaction(sighting2, new FingerprintVector(), "host2");
 
         // Verify only Device 2's identity has current = true for 192.168.10.50
-        List<NetworkIdentity> activeOnIp = NetworkIdentity.find("ipAddress = '192.168.10.50' and current = true").list();
+        List<NetworkIdentity> activeOnIp =
+                NetworkIdentity.find("ipAddress = '192.168.10.50' and current = true").list();
         assertEquals(1, activeOnIp.size());
         assertEquals("DD:EE:FF:44:55:66", activeOnIp.get(0).macAddress);
     }
 
     @Test
     void testDetectionModeGeneratesThreat() {
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
-            GlobalSetting mode = new GlobalSetting();
-            mode.key = "APP_MODE";
-            mode.value = "DETECTION";
-            mode.persist();
-        });
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            GlobalSetting mode = new GlobalSetting();
+                            mode.key = "APP_MODE";
+                            mode.value = "DETECTION";
+                            mode.persist();
+                        });
 
         NetworkSighting sighting = new NetworkSighting();
         sighting.ipAddress = "192.168.10.99";
@@ -101,15 +102,17 @@ class DeviceIdentityManagerTest {
 
         identityManager.saveSightingInTransaction(sighting, new FingerprintVector(), "rogue-host");
 
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
-            // Device should NOT be created in detection mode
-            assertEquals(0, PhysicalDevice.count());
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            // Device should NOT be created in detection mode
+                            assertEquals(0, PhysicalDevice.count());
 
-            // ThreatEvent should be created
-            assertEquals(1, ThreatEvent.count());
-            ThreatEvent threat = ThreatEvent.findAll().firstResult();
-            assertEquals("192.168.10.99", threat.ipAddress);
-            assertEquals("CRITICAL", threat.severity);
-        });
+                            // ThreatEvent should be created
+                            assertEquals(1, ThreatEvent.count());
+                            ThreatEvent threat = ThreatEvent.findAll().firstResult();
+                            assertEquals("192.168.10.99", threat.ipAddress);
+                            assertEquals("CRITICAL", threat.severity);
+                        });
     }
 }

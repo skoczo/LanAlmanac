@@ -175,9 +175,6 @@ public final class PackageManagementDtos {
         }
     }
 
-    public record SudoersSnippetDto(
-            String username, String osProfileSlug, String osProfileName, String snippet) {}
-
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record PatchJobCreateRequest(String mode, List<String> packages) {}
 
@@ -304,5 +301,3 @@ public final class PackageManagementDtos {
             List<String> configuredEcosystems,
             Boolean autoDetectEcosystems) {}
 }
-
-

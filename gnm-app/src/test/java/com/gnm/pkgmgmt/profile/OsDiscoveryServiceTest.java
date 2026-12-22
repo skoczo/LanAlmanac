@@ -26,8 +26,7 @@ class OsDiscoveryServiceTest {
     @Test
     void respectsPinnedProfileWithoutOverwriting() {
         PkgWorkerClient workerClient = mock(PkgWorkerClient.class);
-        OsDiscoveryService service =
-                new OsDiscoveryService(workerClient, new OsProfileMatcher());
+        OsDiscoveryService service = new OsDiscoveryService(workerClient, new OsProfileMatcher());
 
         OsProfile pinned = new OsProfile();
         pinned.id = UUID.randomUUID();
@@ -38,8 +37,7 @@ class OsDiscoveryServiceTest {
         device.osProfile = pinned;
         device.osProfilePinned = true;
 
-        OsProfile resolved =
-                service.detectAndAssign(device, List.of(pinned));
+        OsProfile resolved = service.detectAndAssign(device, List.of(pinned));
         assertEquals("custom-bsd", resolved.slug);
         verify(workerClient, never()).probeDevice(any(), any());
     }
@@ -57,8 +55,7 @@ class OsDiscoveryServiceTest {
                                 false,
                                 "PKG_MANAGEMENT"));
 
-        OsDiscoveryService service =
-                new OsDiscoveryService(workerClient, new OsProfileMatcher());
+        OsDiscoveryService service = new OsDiscoveryService(workerClient, new OsProfileMatcher());
 
         OsProfile linuxOnly = new OsProfile();
         linuxOnly.slug = "debian-apt";
@@ -66,9 +63,7 @@ class OsDiscoveryServiceTest {
         linuxOnly.priority = 10;
         linuxOnly.detectionRules =
                 new DetectionRules(
-                        "ALL",
-                        List.of(new DetectionCondition("kernel", "EQUALS", "Linux")),
-                        null);
+                        "ALL", List.of(new DetectionCondition("kernel", "EQUALS", "Linux")), null);
 
         PhysicalDevice device = new PhysicalDevice();
         device.id = UUID.randomUUID();
@@ -98,8 +93,7 @@ class OsDiscoveryServiceTest {
                                 false,
                                 "PKG_MANAGEMENT"));
 
-        OsDiscoveryService service =
-                new OsDiscoveryService(workerClient, new OsProfileMatcher());
+        OsDiscoveryService service = new OsDiscoveryService(workerClient, new OsProfileMatcher());
 
         OsProfile debian = new OsProfile();
         debian.id = UUID.randomUUID();
@@ -109,7 +103,9 @@ class OsDiscoveryServiceTest {
         debian.detectionRules =
                 new DetectionRules(
                         "ALL",
-                        List.of(new DetectionCondition("os.id_or_like", "CONTAINS_TOKEN", "debian")),
+                        List.of(
+                                new DetectionCondition(
+                                        "os.id_or_like", "CONTAINS_TOKEN", "debian")),
                         "command -v dpkg-query");
 
         PhysicalDevice device = new PhysicalDevice();
@@ -122,4 +118,3 @@ class OsDiscoveryServiceTest {
         assertEquals("Debian 12", device.osFamily + " " + device.osVersion);
     }
 }
-

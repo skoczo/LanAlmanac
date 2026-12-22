@@ -102,7 +102,8 @@ class PkgWorkerClientTest {
 
         PkgWorkerException ex =
                 assertThrows(
-                        PkgWorkerException.class, () -> client.probeDevice(untrustedDevice, Map.of()));
+                        PkgWorkerException.class,
+                        () -> client.probeDevice(untrustedDevice, Map.of()));
         assertEquals("SSH_HOST_KEY_NOT_TRUSTED", ex.errorCode());
         verify(vault, never()).decrypt(any(), any());
     }
@@ -225,5 +226,135 @@ class PkgWorkerClientTest {
         assertEquals("debian", res.response().osFacts().get("os.id"));
         verify(vault, times(2)).decrypt(any(), any());
     }
-}
 
+    @Test
+    void rejectsPlainHttpBeforeSendingAnyCredentials() {
+        VaultEngine vault = mock(VaultEngine.class);
+        when(vault.isUnsealed()).thenReturn(true);
+
+        PkgWorkerClient strictClient =
+                new PkgWorkerClient(
+                        vault,
+                        new CredentialResolver(),
+                        new ObjectMapper(),
+                        baseUrl, // http://127.0.0.1:...
+                        SECRET,
+                        (dev, actualFp) -> {},
+                        true); // requireTls=true
+
+        PhysicalDevice device = buildDevice(true);
+        PkgWorkerException ex =
+                assertThrows(
+                        PkgWorkerException.class, () -> strictClient.probeDevice(device, Map.of()));
+        assertEquals("WORKER_TLS_REQUIRED", ex.errorCode());
+        verify(vault, never()).decrypt(any(), any());
+    }
+
+    @Test
+    void rejectsTlsWorkerWithForgedCertProofBeforeDecryptingCredentials() throws Exception {
+        VaultEngine vault = mock(VaultEngine.class);
+        when(vault.isUnsealed()).thenReturn(true);
+
+        var certAndServer =
+                PkgWorkerTlsTestSupport.startTlsServer(
+                        (exchange, certSha256) -> {
+                            if ("/v1/health".equals(exchange.getRequestURI().getPath())) {
+                                exchange.getResponseHeaders()
+                                        .set("X-GNM-Cert-Proof", "forged-proof");
+                                exchange.getResponseHeaders()
+                                        .set("Content-Type", "application/json");
+                                byte[] body =
+                                        "{\"status\":\"OK\",\"contractVersion\":\"1.0\",\"workerVersion\":\"test\",\"implementation\":\"go\",\"supportedTransports\":[\"SSH\"]}"
+                                                .getBytes(StandardCharsets.UTF_8);
+                                exchange.sendResponseHeaders(200, body.length);
+                                try (OutputStream os = exchange.getResponseBody()) {
+                                    os.write(body);
+                                }
+                            }
+                        });
+        try {
+            PkgWorkerClient strictClient =
+                    new PkgWorkerClient(
+                            vault,
+                            new CredentialResolver(),
+                            new ObjectMapper(),
+                            "https://127.0.0.1:" + certAndServer.port(),
+                            SECRET,
+                            (dev, actualFp) -> {},
+                            true);
+            PhysicalDevice device = buildDevice(true);
+            PkgWorkerException ex =
+                    assertThrows(
+                            PkgWorkerException.class,
+                            () -> strictClient.probeDevice(device, Map.of()));
+            assertEquals("WORKER_CERT_PROOF_INVALID", ex.errorCode());
+            verify(vault, never()).decrypt(any(), any());
+        } finally {
+            certAndServer.close();
+        }
+    }
+
+    @Test
+    void acceptsTlsWorkerWithValidCertProofAndSendsNonce() throws Exception {
+        VaultEngine vault = mock(VaultEngine.class);
+        when(vault.isUnsealed()).thenReturn(true);
+        when(vault.decrypt(any(), any()))
+                .thenAnswer(inv -> "secret-payload".getBytes(StandardCharsets.UTF_8));
+
+        AtomicReference<String> receivedNonce = new AtomicReference<>();
+        var certAndServer =
+                PkgWorkerTlsTestSupport.startTlsServer(
+                        (exchange, certSha256) -> {
+                            String path = exchange.getRequestURI().getPath();
+                            if ("/v1/health".equals(path)) {
+                                String challenge =
+                                        exchange.getRequestHeaders().getFirst("X-GNM-Challenge");
+                                String proof =
+                                        PkgWorkerHmacSigner.computeCertProof(
+                                                SECRET.getBytes(StandardCharsets.UTF_8),
+                                                certSha256,
+                                                challenge);
+                                exchange.getResponseHeaders().set("X-GNM-Cert-Proof", proof);
+                                exchange.getResponseHeaders()
+                                        .set("Content-Type", "application/json");
+                                byte[] body =
+                                        "{\"status\":\"OK\",\"contractVersion\":\"1.0\",\"workerVersion\":\"test\",\"implementation\":\"go\",\"supportedTransports\":[\"SSH\"]}"
+                                                .getBytes(StandardCharsets.UTF_8);
+                                exchange.sendResponseHeaders(200, body.length);
+                                try (OutputStream os = exchange.getResponseBody()) {
+                                    os.write(body);
+                                }
+                                return;
+                            }
+                            if ("/v1/probe".equals(path)) {
+                                receivedNonce.set(
+                                        exchange.getRequestHeaders().getFirst("X-GNM-Nonce"));
+                                exchange.getResponseHeaders()
+                                        .set("Content-Type", "application/json");
+                                byte[] body =
+                                        "{\"osFacts\":{\"os.id\":\"debian\"}}"
+                                                .getBytes(StandardCharsets.UTF_8);
+                                exchange.sendResponseHeaders(200, body.length);
+                                try (OutputStream os = exchange.getResponseBody()) {
+                                    os.write(body);
+                                }
+                            }
+                        });
+        try {
+            PkgWorkerClient strictClient =
+                    new PkgWorkerClient(
+                            vault,
+                            new CredentialResolver(),
+                            new ObjectMapper(),
+                            "https://127.0.0.1:" + certAndServer.port(),
+                            SECRET,
+                            (dev, actualFp) -> {},
+                            true);
+            var res = strictClient.probeDevice(buildDevice(true), Map.of());
+            assertEquals("debian", res.response().osFacts().get("os.id"));
+            assertNotNull(receivedNonce.get());
+        } finally {
+            certAndServer.close();
+        }
+    }
+}

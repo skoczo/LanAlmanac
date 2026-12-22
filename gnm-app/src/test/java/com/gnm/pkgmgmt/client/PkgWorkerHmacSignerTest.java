@@ -17,15 +17,18 @@ class PkgWorkerHmacSignerTest {
     void rejectsShortOrNullSecret() {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> PkgWorkerHmacSigner.computeSignature(null, "GET", "/v1/health", "1700000000", null));
+                () ->
+                        PkgWorkerHmacSigner.computeSignature(
+                                null, "GET", "/v1/health", "1700000000", null));
         assertThrows(
                 IllegalArgumentException.class,
-                () -> PkgWorkerHmacSigner.computeSignature(
-                        "short-secret".getBytes(StandardCharsets.UTF_8),
-                        "GET",
-                        "/v1/health",
-                        "1700000000",
-                        null));
+                () ->
+                        PkgWorkerHmacSigner.computeSignature(
+                                "short-secret".getBytes(StandardCharsets.UTF_8),
+                                "GET",
+                                "/v1/health",
+                                "1700000000",
+                                null));
     }
 
     @Test
@@ -51,5 +54,23 @@ class PkgWorkerHmacSignerTest {
                         "{\"ping\":false}".getBytes(StandardCharsets.UTF_8));
         assertNotEquals(sig1, differentBodySig);
     }
-}
 
+    @Test
+    void computesCertProofAndNonceSignatureDeterministically() {
+        String sig =
+                PkgWorkerHmacSigner.computeSignature(
+                        TEST_SECRET, "POST", "/v1/probe", "1700000000", "nonce-1", null);
+        assertEquals(64, sig.length());
+        String sigDiffNonce =
+                PkgWorkerHmacSigner.computeSignature(
+                        TEST_SECRET, "POST", "/v1/probe", "1700000000", "nonce-2", null);
+        assertNotEquals(sig, sigDiffNonce);
+
+        String proof1 =
+                PkgWorkerHmacSigner.computeCertProof(
+                        TEST_SECRET,
+                        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                        "challenge-xyz");
+        assertEquals(64, proof1.length());
+    }
+}

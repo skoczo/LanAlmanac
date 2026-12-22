@@ -25,7 +25,7 @@ public class ProfileValidator {
     private static final Set<String> VALID_PARSERS =
             Set.of("DELIMITED", "KEY_VALUE_BLOCKS", "JSON_MAPPING", "REGEX_LINE");
     private static final Set<String> VALID_ELEVATION_MODES =
-            Set.of("NONE", "SUDO_NOPASSWD", "SUDO_PASSWORD");
+            Set.of("NONE", "SUDO", "CUSTOM", "SUDO_NOPASSWD", "SUDO_PASSWORD");
     private static final Set<String> VALID_CONDITION_OPS =
             Set.of("EQUALS", "NOT_EQUALS", "IN", "CONTAINS_TOKEN", "PREFIX", "REGEX");
     private static final Set<String> ALLOWED_PURL_PLACEHOLDERS =
@@ -41,7 +41,12 @@ public class ProfileValidator {
                     "sourceName",
                     "sourceVersion");
     private static final Set<String> ALLOWED_OSV_PLACEHOLDERS =
-            Set.of("os.id", "os.version_id", "os.version_major", "os.version_major_minor", "os.codename");
+            Set.of(
+                    "os.id",
+                    "os.version_id",
+                    "os.version_major",
+                    "os.version_major_minor",
+                    "os.codename");
 
     public void validate(OsProfile profile) {
         if (profile == null) {
@@ -72,14 +77,16 @@ public class ProfileValidator {
 
     private void validateDetectionRules(DetectionRules rules) {
         if (rules == null || rules.conditions() == null || rules.conditions().isEmpty()) {
-            throw new IllegalArgumentException("detectionRules must contain at least one condition");
+            throw new IllegalArgumentException(
+                    "detectionRules must contain at least one condition");
         }
         for (DetectionCondition c : rules.conditions()) {
             if (c.fact() == null || c.fact().isBlank()) {
                 throw new IllegalArgumentException("detection condition fact is required");
             }
             if (c.op() == null || !VALID_CONDITION_OPS.contains(c.op())) {
-                throw new IllegalArgumentException("Unsupported detection condition operator: " + c.op());
+                throw new IllegalArgumentException(
+                        "Unsupported detection condition operator: " + c.op());
             }
             if ("REGEX".equals(c.op())) {
                 validateRegex(c.value(), "detectionRules.condition");
@@ -93,9 +100,9 @@ public class ProfileValidator {
             throw new IllegalArgumentException("inventorySpec.command is required");
         }
         validateNoPlaceholders(spec.command(), "inventorySpec.command");
-        if (spec.timeoutSeconds() < 5 || spec.timeoutSeconds() > 300) {
+        if (spec.timeoutSeconds() < 5 || spec.timeoutSeconds() > 1800) {
             throw new IllegalArgumentException(
-                    "inventorySpec.timeoutSeconds must be between 5 and 300");
+                    "inventorySpec.timeoutSeconds must be between 5 and 1800");
         }
         validateParser(spec.parserType(), spec.parserConfig(), "inventorySpec");
         if (spec.purlTemplate() == null || !spec.purlTemplate().startsWith("pkg:")) {
@@ -111,21 +118,24 @@ public class ProfileValidator {
         }
         validateNoPlaceholders(spec.refreshCommand(), "updateCheckSpec.refreshCommand");
         validateNoPlaceholders(spec.checkCommand(), "updateCheckSpec.checkCommand");
-        if (spec.timeoutSeconds() < 10 || spec.timeoutSeconds() > 600) {
+        if (spec.timeoutSeconds() < 10 || spec.timeoutSeconds() > 3600) {
             throw new IllegalArgumentException(
-                    "updateCheckSpec.timeoutSeconds must be between 10 and 600");
+                    "updateCheckSpec.timeoutSeconds must be between 10 and 3600");
         }
         validateParser(spec.parserType(), spec.parserConfig(), "updateCheckSpec");
     }
 
     private void validatePatchExecSpec(PatchExecSpec spec) {
-        if (spec == null || spec.fullUpgradeCommand() == null || spec.fullUpgradeCommand().isBlank()) {
+        if (spec == null
+                || spec.fullUpgradeCommand() == null
+                || spec.fullUpgradeCommand().isBlank()) {
             throw new IllegalArgumentException("patchExecSpec.fullUpgradeCommand is required");
         }
         validateNoPlaceholders(spec.preCheckCommand(), "patchExecSpec.preCheckCommand");
         validateNoPlaceholders(spec.refreshCommand(), "patchExecSpec.refreshCommand");
         validateNoPlaceholders(spec.fullUpgradeCommand(), "patchExecSpec.fullUpgradeCommand");
-        validateNoPlaceholders(spec.securityUpgradeCommand(), "patchExecSpec.securityUpgradeCommand");
+        validateNoPlaceholders(
+                spec.securityUpgradeCommand(), "patchExecSpec.securityUpgradeCommand");
         validateNoPlaceholders(spec.rebootCheckCommand(), "patchExecSpec.rebootCheckCommand");
 
         if (spec.selectedUpgradeTemplate() != null && !spec.selectedUpgradeTemplate().isBlank()) {
@@ -138,13 +148,13 @@ public class ProfileValidator {
                         "patchExecSpec.selectedUpgradeTemplate must contain {{packages}}");
             }
         }
-        if (spec.timeoutSeconds() < 60 || spec.timeoutSeconds() > 3600) {
+        if (spec.timeoutSeconds() < 60 || spec.timeoutSeconds() > 14400) {
             throw new IllegalArgumentException(
-                    "patchExecSpec.timeoutSeconds must be between 60 and 3600");
+                    "patchExecSpec.timeoutSeconds must be between 60 and 14400");
         }
-        if (spec.idleTimeoutSeconds() < 30 || spec.idleTimeoutSeconds() > 1800) {
+        if (spec.idleTimeoutSeconds() < 30 || spec.idleTimeoutSeconds() > 3600) {
             throw new IllegalArgumentException(
-                    "patchExecSpec.idleTimeoutSeconds must be between 30 and 1800");
+                    "patchExecSpec.idleTimeoutSeconds must be between 30 and 3600");
         }
     }
 
@@ -179,6 +189,9 @@ public class ProfileValidator {
         if (spec.wrapperTemplate() != null && !spec.wrapperTemplate().isBlank()) {
             validateAllowedPlaceholders(
                     spec.wrapperTemplate(), Set.of("command"), "privilegeSpec.wrapperTemplate");
+        }
+        if (spec.passwordPromptRegex() != null && !spec.passwordPromptRegex().isBlank()) {
+            validateRegex(spec.passwordPromptRegex(), "privilegeSpec.passwordPromptRegex");
         }
     }
 
@@ -218,7 +231,8 @@ public class ProfileValidator {
         try {
             Pattern.compile(pattern);
         } catch (PatternSyntaxException e) {
-            throw new IllegalArgumentException("Invalid regex in " + fieldName + ": " + e.getMessage());
+            throw new IllegalArgumentException(
+                    "Invalid regex in " + fieldName + ": " + e.getMessage());
         }
     }
 
@@ -241,4 +255,3 @@ public class ProfileValidator {
         }
     }
 }
-

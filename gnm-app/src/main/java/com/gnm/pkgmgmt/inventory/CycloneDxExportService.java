@@ -26,11 +26,8 @@ public class CycloneDxExportService {
             Map<String, Object> rootComponent = new LinkedHashMap<>();
             rootComponent.put("type", "device");
             rootComponent.put(
-                    "bom-ref",
-                    device.id != null ? device.id.toString() : "unknown-device");
-            rootComponent.put(
-                    "name",
-                    device.displayName != null ? device.displayName : "unknown");
+                    "bom-ref", device.id != null ? device.id.toString() : "unknown-device");
+            rootComponent.put("name", device.displayName != null ? device.displayName : "unknown");
             if (device.osVersion != null) {
                 rootComponent.put("version", device.osVersion);
             }
@@ -59,4 +56,3 @@ public class CycloneDxExportService {
         return bom;
     }
 }
-

@@ -48,7 +48,7 @@ class DeviceLockManagerTest {
                                     throw new RuntimeException("boom");
                                 }));
 
-        assertFalse(lockManager.isLocked(deviceId), "lock must be released in finally after exception");
+        assertFalse(
+                lockManager.isLocked(deviceId), "lock must be released in finally after exception");
     }
 }
-

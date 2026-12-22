@@ -1,17 +1,19 @@
 package com.gnm.resource;
 
+import com.gnm.auth.Permissions;
 import com.gnm.discovery.DiscoveryModuleManager;
 import com.gnm.discovery.model.DiscoveryModuleStatus;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-
 import java.util.List;
 
 @Path("/api/discovery")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+@RolesAllowed({Permissions.ROLE_ADMIN, Permissions.ROLE_OPERATOR, Permissions.ROLE_VIEWER})
 public class DiscoveryResource {
 
     private final DiscoveryModuleManager moduleManager;
@@ -34,6 +36,7 @@ public class DiscoveryResource {
 
     @POST
     @Path("/modules/{id}/toggle")
+    @RolesAllowed({Permissions.ROLE_ADMIN, Permissions.ROLE_OPERATOR})
     public Response toggleModule(@PathParam("id") String id, ToggleRequest req) {
         boolean enabled = req != null && req.enabled;
         boolean success = moduleManager.toggleModule(id, enabled);
@@ -45,6 +48,7 @@ public class DiscoveryResource {
 
     @POST
     @Path("/modules/{id}/trigger")
+    @RolesAllowed({Permissions.ROLE_ADMIN, Permissions.ROLE_OPERATOR})
     public Response triggerScan(@PathParam("id") String id) {
         boolean success = moduleManager.triggerScan(id);
         if (!success) {

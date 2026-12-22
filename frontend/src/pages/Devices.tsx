@@ -99,25 +99,37 @@ export const Devices: React.FC = () => {
     fetchDevices()
 
     // Establish WebSocket listener to refresh devices list in real-time
-    let ws: WebSocket
-    const timeoutId = setTimeout(() => {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      const host = window.location.host
-      ws = new WebSocket(`${protocol}//${host}/ws/events`)
+    let ws: WebSocket | undefined
+    let cancelled = false
+    const timeoutId = setTimeout(async () => {
+      try {
+        const { ticket } = await apiClient<{ ticket: string }>('/api/auth/ticket', {
+          method: 'POST',
+          body: JSON.stringify({ purpose: 'ws-events', resourceId: null })
+        })
+        if (cancelled) return
 
-      ws.onmessage = () => {
-        console.log('Discovered Devices: Refreshing list due to real-time event...')
-        fetchDevices()
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const host = window.location.host
+        ws = new WebSocket(`${protocol}//${host}/ws/events?ticket=${encodeURIComponent(ticket)}`)
+
+        ws.onmessage = () => {
+          console.log('Discovered Devices: Refreshing list due to real-time event...')
+          fetchDevices()
+        }
+      } catch (err) {
+        console.error('Failed to obtain events WebSocket ticket:', err)
       }
     }, 50)
 
     return () => {
+      cancelled = true
       clearTimeout(timeoutId)
       if (ws) {
         ws.close()
       }
     }
-  }, [fetchDevices])
+  }, [fetchDevices, apiClient])
 
   const handlePromoteToManaged = async (e: React.MouseEvent, deviceId: string) => {
     e.preventDefault()

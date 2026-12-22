@@ -5,13 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.gnm.auth.AccessPolicy;
 import com.gnm.auth.AuthTicketService;
 import com.gnm.dto.AuthTicket;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.ws.rs.core.Response;
 import java.security.Principal;
+import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +28,9 @@ class AuthTicketResourceTest {
     void setUp() {
         ticketService = new AuthTicketService();
         securityIdentity = mock(SecurityIdentity.class);
-        resource = new AuthTicketResource(ticketService, securityIdentity);
+        resource =
+                new AuthTicketResource(
+                        ticketService, securityIdentity, new AccessPolicy(Clock.systemUTC()));
     }
 
     @Test
@@ -82,7 +87,7 @@ class AuthTicketResourceTest {
     void testCreateTicketSuccessReturns200() {
         AuthTicketResource.TicketRequest req = new AuthTicketResource.TicketRequest();
         req.purpose = AuthTicket.PURPOSE_SSE_UPDATE;
-        req.resourceId = "device-123";
+        req.resourceId = UUID.randomUUID().toString();
 
         Principal principal = mock(Principal.class);
         when(principal.getName()).thenReturn("admin");
@@ -97,4 +102,3 @@ class AuthTicketResourceTest {
         assertNotNull(body.get("expiresAt"));
     }
 }
-

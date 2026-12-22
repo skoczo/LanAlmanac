@@ -1,17 +1,15 @@
 package com.gnm.discovery;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
-
-import static org.junit.jupiter.api.Assertions.*;
-
 @QuarkusTest
 class IcmpSweeperTest {
 
-    @Inject
-    IcmpSweeper icmpSweeper;
+    @Inject IcmpSweeper icmpSweeper;
 
     @Test
     void testCheckTargetReachableLocalhost() {
@@ -25,5 +23,13 @@ class IcmpSweeperTest {
         // Non-existent IP in private range should return false or not crash
         boolean reachable = icmpSweeper.checkTargetReachable("192.0.2.254");
         assertFalse(reachable);
+    }
+
+    @Test
+    void testCheckTargetReachableUsesInJvmIcmpWhenExternalPingUnavailable() {
+        assertTrue(
+                icmpSweeper.checkInJvmIcmp("127.0.0.1"),
+                "127.0.0.1 must be reachable via in-JVM InetAddress.isReachable");
+        assertFalse(icmpSweeper.checkInJvmIcmp("192.0.2.254"));
     }
 }

@@ -58,94 +58,93 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Regression contract test verifying that UpdateCheckService and InventoryService can safely
- * process real persisted PhysicalDevice entities across decoupled database transactions
- * without triggering Hibernate LazyInitializationException on detached collections (services, credentials, identities).
+ * process real persisted PhysicalDevice entities across decoupled database transactions without
+ * triggering Hibernate LazyInitializationException on detached collections (services, credentials,
+ * identities).
  */
 @QuarkusTest
 class PackageManagementDetachedEntityRegressionTest {
 
-    @Inject
-    UpdateCheckService updateCheckService;
+    @Inject UpdateCheckService updateCheckService;
 
-    @Inject
-    InventoryService inventoryService;
+    @Inject InventoryService inventoryService;
 
-    @Inject
-    VulnerabilityAssessmentService vulnerabilityService;
+    @Inject VulnerabilityAssessmentService vulnerabilityService;
 
-    @InjectMock
-    PkgWorkerClient workerClient;
+    @InjectMock PkgWorkerClient workerClient;
 
-    @InjectMock
-    VulnerabilityProvider vulnerabilityProvider;
+    @InjectMock VulnerabilityProvider vulnerabilityProvider;
 
     private UUID deviceId;
     private UUID credentialId;
 
     @BeforeEach
     void setup() {
-        QuarkusTransaction.requiringNew().run(() -> {
-            DeviceVulnerability.deleteAll();
-            VulnerabilityAdvisory.deleteAll();
-            DevicePackage.deleteAll();
-            DeviceAvailableUpdate.deleteAll();
-            DevicePackageScan.deleteAll();
-            NetworkService.deleteAll();
-            NetworkIdentity.deleteAll();
-            Credential.deleteAll();
-            PhysicalDevice.deleteAll();
+        QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            DeviceVulnerability.deleteAll();
+                            VulnerabilityAdvisory.deleteAll();
+                            DevicePackage.deleteAll();
+                            DeviceAvailableUpdate.deleteAll();
+                            DevicePackageScan.deleteAll();
+                            NetworkService.deleteAll();
+                            NetworkIdentity.deleteAll();
+                            Credential.deleteAll();
+                            PhysicalDevice.deleteAll();
 
-            OsProfile profile = OsProfile.find("slug", "debian-apt").firstResult();
+                            OsProfile profile = OsProfile.find("slug", "debian-apt").firstResult();
 
-            PhysicalDevice device = new PhysicalDevice();
-            device.displayName = "watchdog";
-            device.deviceType = DeviceType.SERVER;
-            device.status = DeviceStatus.ONLINE;
-            device.firstSeen = Instant.now();
-            device.lastSeen = Instant.now();
-            device.osProfile = profile;
-            device.osProfilePinned = true;
-            device.persist();
+                            PhysicalDevice device = new PhysicalDevice();
+                            device.displayName = "watchdog";
+                            device.deviceType = DeviceType.SERVER;
+                            device.status = DeviceStatus.ONLINE;
+                            device.firstSeen = Instant.now();
+                            device.lastSeen = Instant.now();
+                            device.osProfile = profile;
+                            device.osProfilePinned = true;
+                            device.persist();
 
-            NetworkIdentity identity = new NetworkIdentity();
-            identity.physicalDevice = device;
-            identity.ipAddress = "192.168.1.186";
-            identity.macAddress = "02:42:ac:11:00:99";
-            identity.current = true;
-            identity.firstSeen = Instant.now();
-            identity.lastSeen = Instant.now();
-            identity.persist();
+                            NetworkIdentity identity = new NetworkIdentity();
+                            identity.physicalDevice = device;
+                            identity.ipAddress = "192.168.1.186";
+                            identity.macAddress = "02:42:ac:11:00:99";
+                            identity.current = true;
+                            identity.firstSeen = Instant.now();
+                            identity.lastSeen = Instant.now();
+                            identity.persist();
 
-            Credential cred = new Credential();
-            cred.physicalDevice = device;
-            cred.label = "ssh-cred";
-            cred.username = "skoczo";
-            cred.credentialType = CredentialType.PASSWORD;
-            cred.encryptedPayload = new byte[] {1, 2, 3};
-            cred.noncePayload = new byte[] {4, 5, 6};
-            cred.createdAt = Instant.now();
-            cred.updatedAt = Instant.now();
-            cred.categories = Set.of(CredentialCategory.PKG_MANAGEMENT);
-            cred.persist();
-            credentialId = cred.id;
+                            Credential cred = new Credential();
+                            cred.physicalDevice = device;
+                            cred.label = "ssh-cred";
+                            cred.username = "skoczo";
+                            cred.credentialType = CredentialType.PASSWORD;
+                            cred.encryptedPayload = new byte[] {1, 2, 3};
+                            cred.noncePayload = new byte[] {4, 5, 6};
+                            cred.createdAt = Instant.now();
+                            cred.updatedAt = Instant.now();
+                            cred.categories = Set.of(CredentialCategory.PKG_MANAGEMENT);
+                            cred.persist();
+                            credentialId = cred.id;
 
-            NetworkService sshService = new NetworkService();
-            sshService.physicalDevice = device;
-            sshService.serviceType = "SSH";
-            sshService.port = 22;
-            sshService.firstSeen = Instant.now();
-            sshService.lastSeen = Instant.now();
-            sshService.sshHostKey = "SHA256:abc123trusted";
-            sshService.sshHostKeyTrusted = true;
-            sshService.credential = cred;
-            sshService.persist();
+                            NetworkService sshService = new NetworkService();
+                            sshService.physicalDevice = device;
+                            sshService.serviceType = "SSH";
+                            sshService.port = 22;
+                            sshService.firstSeen = Instant.now();
+                            sshService.lastSeen = Instant.now();
+                            sshService.sshHostKey = "SHA256:abc123trusted";
+                            sshService.sshHostKeyTrusted = true;
+                            sshService.credential = cred;
+                            sshService.persist();
 
-            deviceId = device.id;
-        });
+                            deviceId = device.id;
+                        });
     }
 
     @Test
-    @DisplayName("checkDeviceUpdates succeeds on real database entities without LazyInitializationException")
+    @DisplayName(
+            "checkDeviceUpdates succeeds on real database entities without LazyInitializationException")
     void checkDeviceUpdatesDoesNotThrowLazyInitializationException() {
         when(workerClient.checkUpdates(any(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(
@@ -174,7 +173,8 @@ class PackageManagementDetachedEntityRegressionTest {
     }
 
     @Test
-    @DisplayName("scanDevice succeeds on real database entities without LazyInitializationException")
+    @DisplayName(
+            "scanDevice succeeds on real database entities without LazyInitializationException")
     void scanDeviceDoesNotThrowLazyInitializationException() {
         when(workerClient.collectInventory(any(), any(), any(), any(), any(), any()))
                 .thenReturn(
@@ -197,8 +197,7 @@ class PackageManagementDetachedEntityRegressionTest {
                                 false,
                                 "PKG_MANAGEMENT"));
 
-        DevicePackageScan scan =
-                assertDoesNotThrow(() -> inventoryService.scanDevice(deviceId));
+        DevicePackageScan scan = assertDoesNotThrow(() -> inventoryService.scanDevice(deviceId));
         assertNotNull(scan);
         assertEquals("SUCCEEDED", scan.status);
     }
@@ -226,9 +225,7 @@ class PackageManagementDetachedEntityRegressionTest {
         PackageQueryKey key = new PackageQueryKey("Debian:12", "curl", "7.88.1-10+deb12u5");
         when(vulnerabilityProvider.queryBatch(any()))
                 .thenReturn(
-                        Map.of(
-                                key,
-                                List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
+                        Map.of(key, List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
         when(vulnerabilityProvider.fetchAdvisoryDetails("DSA-5680-1"))
                 .thenReturn(
                         Optional.of(
@@ -251,7 +248,8 @@ class PackageManagementDetachedEntityRegressionTest {
     }
 
     @Test
-    @DisplayName("concurrent assessDevice invocations across fleet devices sharing advisories do not conflict")
+    @DisplayName(
+            "concurrent assessDevice invocations across fleet devices sharing advisories do not conflict")
     void concurrentAssessDeviceInvocationsDoNotConflict() throws Exception {
         UUID device2Id =
                 QuarkusTransaction.requiringNew()
@@ -301,9 +299,7 @@ class PackageManagementDetachedEntityRegressionTest {
         PackageQueryKey key = new PackageQueryKey("Debian:12", "curl", "7.88.1-10+deb12u5");
         when(vulnerabilityProvider.queryBatch(any()))
                 .thenReturn(
-                        Map.of(
-                                key,
-                                List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
+                        Map.of(key, List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
         when(vulnerabilityProvider.fetchAdvisoryDetails("DSA-5680-1"))
                 .thenReturn(
                         Optional.of(
@@ -347,7 +343,8 @@ class PackageManagementDetachedEntityRegressionTest {
     }
 
     @Test
-    @DisplayName("subsequent assessDevice preserves suppression and marks resolved findings as FIXED")
+    @DisplayName(
+            "subsequent assessDevice preserves suppression and marks resolved findings as FIXED")
     void subsequentAssessDevicePreservesSuppressionAndMarksResolvedAsFixed() {
         QuarkusTransaction.requiringNew()
                 .run(
@@ -368,9 +365,7 @@ class PackageManagementDetachedEntityRegressionTest {
         PackageQueryKey key = new PackageQueryKey("Debian:12", "curl", "7.88.1-10+deb12u5");
         when(vulnerabilityProvider.queryBatch(any()))
                 .thenReturn(
-                        Map.of(
-                                key,
-                                List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
+                        Map.of(key, List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
         when(vulnerabilityProvider.fetchAdvisoryDetails("DSA-5680-1"))
                 .thenReturn(
                         Optional.of(
@@ -403,11 +398,10 @@ class PackageManagementDetachedEntityRegressionTest {
         List<DeviceVulnerability> vulns2 = vulnerabilityService.assessDevice(deviceId);
         assertEquals(1, vulns2.size());
         assertEquals("ACCEPTED_RISK", vulns2.get(0).status);
-        assertEquals(
-                "Known false positive in our airgapped env",
-                vulns2.get(0).suppressionNote);
+        assertEquals("Known false positive in our airgapped env", vulns2.get(0).suppressionNote);
 
-        // 4. Update package to patched version in DB, queryBatch returns no matches for patched package
+        // 4. Update package to patched version in DB, queryBatch returns no matches for patched
+        // package
         QuarkusTransaction.requiringNew()
                 .run(
                         () -> {
@@ -435,7 +429,8 @@ class PackageManagementDetachedEntityRegressionTest {
 
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
-    @DisplayName("triggerVulnerabilityScan REST endpoint returns DTOs and updates package open vulnerability count")
+    @DisplayName(
+            "triggerVulnerabilityScan REST endpoint returns DTOs and updates package open vulnerability count")
     void triggerVulnerabilityScanRestEndpointReturnsDtosAndUpdatesDevicePackageCount() {
         QuarkusTransaction.requiringNew()
                 .run(
@@ -456,9 +451,7 @@ class PackageManagementDetachedEntityRegressionTest {
         PackageQueryKey key = new PackageQueryKey("Debian:12", "curl", "7.88.1-10+deb12u5");
         when(vulnerabilityProvider.queryBatch(any()))
                 .thenReturn(
-                        Map.of(
-                                key,
-                                List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
+                        Map.of(key, List.of(new AdvisoryMatch("DSA-5680-1", "7.88.1-10+deb12u6"))));
         when(vulnerabilityProvider.fetchAdvisoryDetails("DSA-5680-1"))
                 .thenReturn(
                         Optional.of(
@@ -472,8 +465,7 @@ class PackageManagementDetachedEntityRegressionTest {
                                         "7.88.1-10+deb12u6")));
 
         // REST POST to trigger scan
-        given()
-                .contentType(ContentType.JSON)
+        given().contentType(ContentType.JSON)
                 .when()
                 .post("/api/devices/{id}/vulnerabilities/scan", deviceId)
                 .then()
@@ -484,8 +476,7 @@ class PackageManagementDetachedEntityRegressionTest {
                 .body("[0].severity", is("HIGH"));
 
         // REST GET to list device vulnerabilities
-        given()
-                .when()
+        given().when()
                 .get("/api/devices/{id}/vulnerabilities", deviceId)
                 .then()
                 .statusCode(200)
@@ -494,8 +485,7 @@ class PackageManagementDetachedEntityRegressionTest {
                 .body("[0].status", is("OPEN"));
 
         // REST GET packages with vulnerableOnly=true must show openVulnerabilityCount = 1
-        given()
-                .when()
+        given().when()
                 .get("/api/devices/{id}/packages?vulnerableOnly=true", deviceId)
                 .then()
                 .statusCode(200)

@@ -1,10 +1,10 @@
 package com.gnm.fingerprint;
 
-import org.junit.jupiter.api.Test;
-import java.util.List;
-import com.gnm.model.FingerprintVector;
-
 import static org.junit.jupiter.api.Assertions.*;
+
+import com.gnm.model.FingerprintVector;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 class SimilarityEngineTest {
 
@@ -46,12 +46,17 @@ class SimilarityEngineTest {
         historical.mdnsServices = List.of("_airplay._tcp", "_companion-link._tcp");
         historical.macOui = "AA:BB:CC"; // Original MAC OUI
 
-        SimilarityEngine.SimilarityResult result = engine.calculateSimilarity(candidate, historical);
-        
+        SimilarityEngine.SimilarityResult result =
+                engine.calculateSimilarity(candidate, historical);
+
         // Weight sum = DHCP_55 (0.3) + MDNS (0.3) + MAC_OUI (0.05) = 0.65
         // Score sum = 1.0*0.3 + 1.0*0.3 + 0.0*0.05 = 0.6
         // Similarity = 0.6 / 0.65 = 0.923
-        assertTrue(result.score >= 0.75, "Partial match under MAC randomization should exceed merge threshold (score: " + result.score + ")");
+        assertTrue(
+                result.score >= 0.75,
+                "Partial match under MAC randomization should exceed merge threshold (score: "
+                        + result.score
+                        + ")");
         assertEquals(0.923, result.score, 0.001);
     }
 
@@ -70,7 +75,9 @@ class SimilarityEngineTest {
         v2.mdnsServices = List.of("_ipp._tcp", "_printer._tcp");
 
         SimilarityEngine.SimilarityResult result = engine.calculateSimilarity(v1, v2);
-        assertTrue(result.score < 0.35, "Different categories must return low similarity (score: " + result.score + ")");
+        assertTrue(
+                result.score < 0.35,
+                "Different categories must return low similarity (score: " + result.score + ")");
     }
 
     @Test
@@ -80,6 +87,9 @@ class SimilarityEngineTest {
 
         FingerprintVector empty = new FingerprintVector();
         SimilarityEngine.SimilarityResult resultEmpty = engine.calculateSimilarity(empty, empty);
-        assertEquals(0.0, resultEmpty.score, "Empty vectors should yield 0.0 as there are no signals to compare");
+        assertEquals(
+                0.0,
+                resultEmpty.score,
+                "Empty vectors should yield 0.0 as there are no signals to compare");
     }
 }

@@ -194,7 +194,9 @@ func isSudoStderr(stderr string) bool {
 	return strings.Contains(lower, "sudo: a password is required") ||
 		strings.Contains(lower, "sudo: a terminal is required") ||
 		strings.Contains(lower, "is not in the sudoers file") ||
-		strings.Contains(lower, "not allowed to execute")
+		strings.Contains(lower, "not allowed to execute") ||
+		strings.Contains(lower, "sorry, try again") ||
+		strings.Contains(lower, "incorrect password attempt")
 }
 
 func backoffDuration(backoffs []int, attempt int) time.Duration {

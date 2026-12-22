@@ -62,8 +62,7 @@ public class OsDiscoveryService {
 
         String osId = facts.get("os.id");
         if (osId != null && !osId.isBlank()) {
-            device.osFamily =
-                    osId.substring(0, 1).toUpperCase(Locale.ROOT) + osId.substring(1);
+            device.osFamily = osId.substring(0, 1).toUpperCase(Locale.ROOT) + osId.substring(1);
         }
         String versionId = facts.get("os.version_id");
         if (versionId == null || versionId.isBlank()) {

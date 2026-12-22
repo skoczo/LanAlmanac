@@ -25,4 +25,3 @@ public class IntegerListToArrayConverter implements AttributeConverter<List<Inte
         return new ArrayList<>(Arrays.asList(dbData));
     }
 }
-

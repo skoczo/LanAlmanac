@@ -49,6 +49,10 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * REST and SSE endpoints for querying, cancelling, and streaming live logs of {@link PatchJob}
+ * executions.
+ */
 @Path("/api")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
@@ -61,6 +65,8 @@ public class PatchJobResource {
     private final PatchJobLogBroker logBroker;
     private final AuthTicketService ticketService;
     private final SecurityIdentity securityIdentity;
+
+    @Inject com.gnm.auth.AccessPolicy accessPolicy;
 
     @Inject
     public PatchJobResource(
@@ -83,9 +89,12 @@ public class PatchJobResource {
         if (job == null) {
             return Response.status(Response.Status.NOT_FOUND).build();
         }
+        if (accessPolicy != null && job.physicalDevice != null) {
+            accessPolicy.requireCan(
+                    securityIdentity, com.gnm.auth.Permissions.DEVICE_VIEW, job.physicalDevice.id);
+        }
         List<PatchJobLog> logs =
-                PatchJobLog.list(
-                        "jobId = ?1 and seq > ?2 order by seq asc", jobId, afterSeq);
+                PatchJobLog.list("jobId = ?1 and seq > ?2 order by seq asc", jobId, afterSeq);
         return Response.ok(
                         new PatchJobDetailDto(
                                 PatchJobDto.fromEntity(job),
@@ -97,6 +106,13 @@ public class PatchJobResource {
     @Path("/patch-jobs/{jobId}/cancel")
     @RolesAllowed({"gnm-admin", "gnm-operator"})
     public Response cancelPatchJob(@PathParam("jobId") UUID jobId) {
+        PatchJob job = PatchJob.findById(jobId);
+        if (job != null && accessPolicy != null && job.physicalDevice != null) {
+            accessPolicy.requireCan(
+                    securityIdentity,
+                    com.gnm.auth.Permissions.PACKAGE_PATCH,
+                    job.physicalDevice.id);
+        }
         boolean cancelled = patchJobService.cancelJob(jobId);
         return Response.ok(Map.of("jobId", jobId, "cancelled", cancelled)).build();
     }
@@ -127,11 +143,21 @@ public class PatchJobResource {
             sink.close();
             return;
         }
+        if (accessPolicy != null
+                && job.physicalDevice != null
+                && !accessPolicy.can(
+                        securityIdentity,
+                        com.gnm.auth.Permissions.PACKAGE_PATCH,
+                        job.physicalDevice.id)) {
+            if (!sink.isClosed()) {
+                sink.close();
+            }
+            throw new WebApplicationException(Response.Status.FORBIDDEN);
+        }
 
         long afterSeq = resolveAfterSeq(fromSeq, lastEventIdHeader);
         List<PatchJobLog> dbHistory =
-                PatchJobLog.list(
-                        "jobId = ?1 and seq > ?2 order by seq asc", jobId, afterSeq);
+                PatchJobLog.list("jobId = ?1 and seq > ?2 order by seq asc", jobId, afterSeq);
 
         Thread.startVirtualThread(
                 () -> {
@@ -216,10 +242,7 @@ public class PatchJobResource {
 
     private static String escapeJson(String s) {
         if (s == null) return "";
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "");
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "");
     }
 
     @ApplicationScoped
@@ -284,4 +307,3 @@ public class PatchJobResource {
         }
     }
 }
-

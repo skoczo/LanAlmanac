@@ -46,7 +46,21 @@ public final class WorkerContractDtos {
             String elevationMode,
             String wrapperTemplate,
             String passwordWrapperTemplate,
-            List<String> sudoersAllowedCommands) {}
+            String passwordPromptRegex,
+            List<String> sudoersAllowedCommands) {
+        public PrivilegeSpec(
+                String elevationMode,
+                String wrapperTemplate,
+                String passwordWrapperTemplate,
+                List<String> sudoersAllowedCommands) {
+            this(
+                    elevationMode,
+                    wrapperTemplate,
+                    passwordWrapperTemplate,
+                    null,
+                    sudoersAllowedCommands);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LockSpec(
@@ -65,8 +79,7 @@ public final class WorkerContractDtos {
             UUID executionId, SshTarget target, Map<String, String> verifyCommands) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ProbeResponse(
-            Map<String, String> osFacts, Map<String, Boolean> verifyResults) {}
+    public record ProbeResponse(Map<String, String> osFacts, Map<String, Boolean> verifyResults) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record InventorySpec(
@@ -180,4 +193,3 @@ public final class WorkerContractDtos {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record CancelResponse(UUID executionId, boolean cancelled) {}
 }
-

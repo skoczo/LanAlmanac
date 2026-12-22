@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Save, Loader2, AlertCircle, Settings as SettingsIcon, Users, Terminal } from 'lucide-react'
+import { Save, Loader2, AlertCircle, Settings as SettingsIcon, Users, Terminal, Shield } from 'lucide-react'
 import { useAuth } from '../lib/auth/auth-context'
 import { UsersTab } from './UsersTab'
 import { BackupSettingsTab } from './BackupSettingsTab'
 import { OsProfilesSettingsTab } from './OsProfilesSettingsTab'
+import { AccessControlTab } from './AccessControlTab'
 
 interface Setting {
   key: string
@@ -11,14 +12,14 @@ interface Setting {
 }
 
 export const Settings = () => {
-  const [activeTab, setActiveTab] = useState<'system' | 'users' | 'backup' | 'os-profiles'>('system')
+  const [activeTab, setActiveTab] = useState<'system' | 'users' | 'access' | 'backup' | 'os-profiles'>('system')
   const [settings, setSettings] = useState<Setting[]>([])
   const [interfaces, setInterfaces] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const [editedValues, setEditedValues] = useState<Record<string, string>>({})
-  
+
   const { apiClient, user } = useAuth()
   const isAdmin = user?.roles.includes('gnm-admin')
 
@@ -26,24 +27,39 @@ export const Settings = () => {
     try {
       setLoading(true)
       const data = await apiClient<Setting[]>('/api/settings')
-      
-      // Ensure specific keys are always present
-      const requiredKeys = ['gnm.listen.interface', 'oidc.enabled', 'oidc.authority.url', 'oidc.client.id', 'oidc.role.claim.path']
-      requiredKeys.forEach(k => {
+
+      // Ensure specific keys are always present with safe defaults
+      const requiredKeys: Record<string, string> = {
+        'gnm.listen.interface': '',
+        'oidc.enabled': 'false',
+        'oidc.authority.url': '',
+        'oidc.client.id': '',
+        'oidc.role.claim.path': '',
+        'retention.status_history.days': '30',
+        'retention.correlation_event.days': '90',
+        'retention.patch_job.days': '180',
+        'retention.package_scan.days': '90',
+        'retention.resolved_threat.days': '90',
+        'retention.uptime_rollup.enabled': 'true',
+        'backup.schedule.enabled': 'false',
+        'backup.schedule.cron': '0 2 * * *',
+        'backup.schedule.retain-count': '7',
+      }
+      Object.entries(requiredKeys).forEach(([k, defaultVal]) => {
         if (!data.some((s: Setting) => s.key === k)) {
-          data.push({ key: k, value: '' })
+          data.push({ key: k, value: defaultVal })
         }
       })
-      
+
       setSettings(data)
-      
+
       try {
         const ifaces = await apiClient<string[]>('/api/settings/interfaces')
         setInterfaces(ifaces)
       } catch (err) {
         console.error('Failed to fetch network interfaces', err)
       }
-      
+
       const initialEdits: Record<string, string> = {}
       data.forEach((s: Setting) => {
         initialEdits[s.key] = s.value
@@ -64,12 +80,12 @@ export const Settings = () => {
     try {
       setSavingKey(settingKey)
       const newValue = editedValues[settingKey]
-      
+
       await apiClient(`/api/settings/${settingKey}`, {
         method: 'PUT',
         body: JSON.stringify({ key: settingKey, value: newValue })
       })
-      
+
       setSettings(settings.map((s: Setting) => s.key === settingKey ? { ...s, value: newValue } : s))
     } catch (err: unknown) {
       alert(`Error saving ${settingKey}: ${err instanceof Error ? err.message : String(err)}`)
@@ -98,7 +114,7 @@ export const Settings = () => {
       <div className="flex flex-col items-center justify-center h-full text-accent-danger gap-4">
         <AlertCircle className="w-12 h-12" />
         <p>{error}</p>
-        <button 
+        <button
           onClick={fetchSettings}
           className="px-4 py-2 bg-accent-danger/10 border border-accent-danger/20 rounded-xl hover:bg-accent-danger/20 transition-colors"
         >
@@ -122,45 +138,52 @@ export const Settings = () => {
       <div className="flex items-center gap-2 border-b border-border-subtle">
         <button
           onClick={() => setActiveTab('system')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
-            activeTab === 'system'
+          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'system'
               ? 'border-accent-primary text-accent-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
+            }`}
         >
           <SettingsIcon className="w-4 h-4" /> Global Settings
         </button>
         {isAdmin && (
           <button
             onClick={() => setActiveTab('users')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
-              activeTab === 'users'
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'users'
                 ? 'border-accent-primary text-accent-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
+              }`}
           >
             <Users className="w-4 h-4" /> User Management
           </button>
         )}
         {isAdmin && (
           <button
-            onClick={() => setActiveTab('backup')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
-              activeTab === 'backup'
+            onClick={() => setActiveTab('access')}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'access'
                 ? 'border-accent-primary text-accent-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
+              }`}
+          >
+            <Shield className="w-4 h-4" /> Access Control
+          </button>
+        )}
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('backup')}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'backup'
+                ? 'border-accent-primary text-accent-primary'
+                : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
           >
             <Save className="w-4 h-4" /> Backup & Restore
           </button>
         )}
         <button
           onClick={() => setActiveTab('os-profiles')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${
-            activeTab === 'os-profiles'
+          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'os-profiles'
               ? 'border-accent-primary text-accent-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
+            }`}
         >
           <Terminal className="w-4 h-4" /> OS Profiles
         </button>
@@ -178,7 +201,7 @@ export const Settings = () => {
                 {settings.map((setting) => {
                   const isChanged = setting.value !== editedValues[setting.key]
                   const isSaving = savingKey === setting.key
-                  
+
                   return (
                     <div key={setting.key} className="flex flex-col md:flex-row md:items-center gap-4 p-4 rounded-xl bg-bg-surface border border-border-subtle">
                       <div className="flex-1">
@@ -201,7 +224,11 @@ export const Settings = () => {
                               <option value={editedValues[setting.key]}>{editedValues[setting.key]} (Not found)</option>
                             )}
                           </select>
-                        ) : setting.key === 'oidc.enabled' ? (
+                        ) : (setting.key === 'oidc.enabled' ||
+                          setting.key === 'retention.uptime_rollup.enabled' ||
+                          setting.key === 'backup.schedule.enabled' ||
+                          setting.key === 'vuln.sync.auto.enabled' ||
+                          setting.key === 'vuln.sync.auto.detect') ? (
                           <select
                             value={editedValues[setting.key] || 'false'}
                             onChange={(e) => handleValueChange(setting.key, e.target.value)}
@@ -220,16 +247,15 @@ export const Settings = () => {
                           />
                         )}
                       </div>
-                      
+
                       <div className="flex items-end md:self-end h-[60px] pb-1">
                         <button
                           onClick={() => handleSave(setting.key)}
                           disabled={!isChanged || isSaving}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
-                            isChanged 
-                              ? 'bg-accent-primary text-bg-base hover:bg-accent-primary/90 glow-primary cursor-pointer' 
+                          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${isChanged
+                              ? 'bg-accent-primary text-bg-base hover:bg-accent-primary/90 glow-primary cursor-pointer'
                               : 'bg-bg-surface-raised text-text-muted border border-border-subtle cursor-not-allowed'
-                          }`}
+                            }`}
                         >
                           {isSaving ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -248,6 +274,8 @@ export const Settings = () => {
         </div>
       ) : activeTab === 'users' ? (
         <UsersTab />
+      ) : activeTab === 'access' ? (
+        <AccessControlTab />
       ) : activeTab === 'os-profiles' ? (
         <OsProfilesSettingsTab />
       ) : (

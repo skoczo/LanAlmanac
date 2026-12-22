@@ -1,19 +1,19 @@
 package com.gnm.service;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class VaultEngineTest {
 
-    @Inject
-    VaultEngine vaultEngine;
+    @Inject VaultEngine vaultEngine;
 
     private static final String VAULT_FILE_PATH = "keys/.vault_master";
 
@@ -25,7 +25,7 @@ class VaultEngineTest {
         }
         vaultEngine.lockVault();
     }
-    
+
     @AfterEach
     void cleanup() {
         File file = new File(VAULT_FILE_PATH);
@@ -37,18 +37,18 @@ class VaultEngineTest {
     @Test
     void testVaultInitializationAndUnsealing() {
         assertFalse(vaultEngine.isInitialized());
-        
+
         vaultEngine.initializeVault("my_strong_passcode");
         assertTrue(vaultEngine.isInitialized());
         assertTrue(vaultEngine.isUnsealed());
-        
+
         vaultEngine.lockVault();
         assertFalse(vaultEngine.isUnsealed());
-        
+
         boolean success = vaultEngine.unsealVault("my_strong_passcode");
         assertTrue(success);
         assertTrue(vaultEngine.isUnsealed());
-        
+
         vaultEngine.lockVault();
         boolean wrongPasscode = vaultEngine.unsealVault("wrong_passcode");
         assertFalse(wrongPasscode);
@@ -58,17 +58,18 @@ class VaultEngineTest {
     @Test
     void testEncryptionAndDecryption() {
         vaultEngine.initializeVault("test_passcode");
-        
+
         String secret = "super_secret_ssh_key";
-        VaultEngine.EncryptedRecord record = vaultEngine.encrypt(secret.getBytes(StandardCharsets.UTF_8));
-        
+        VaultEngine.EncryptedRecord record =
+                vaultEngine.encrypt(secret.getBytes(StandardCharsets.UTF_8));
+
         assertNotNull(record.ciphertext);
         assertNotNull(record.iv);
-        
+
         byte[] decrypted = vaultEngine.decrypt(record.ciphertext, record.iv);
         assertEquals(secret, new String(decrypted, StandardCharsets.UTF_8));
     }
-    
+
     @Test
     void testEncryptThrowsWhenSealed() {
         vaultEngine.initializeVault("test");

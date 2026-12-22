@@ -12,6 +12,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
+/**
+ * In-memory pub/sub broker and bounded replay buffer for live {@link PatchJob} log streaming over
+ * SSE.
+ */
 @ApplicationScoped
 public class PatchJobLogBroker {
 
@@ -87,9 +91,7 @@ public class PatchJobLogBroker {
             }
         }
 
-        merged.values().stream()
-                .sorted(Comparator.comparingLong(l -> l.seq))
-                .forEach(listener);
+        merged.values().stream().sorted(Comparator.comparingLong(l -> l.seq)).forEach(listener);
 
         if (!state.completed) {
             state.subscribers.add(listener);
@@ -128,4 +130,3 @@ public class PatchJobLogBroker {
         return trimmed;
     }
 }
-

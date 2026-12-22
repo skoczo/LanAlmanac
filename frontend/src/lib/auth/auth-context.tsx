@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
+import { PublicOidcConfigSchema, parseApiResponse } from '../api/schemas'
 
 interface User {
   username: string
@@ -35,14 +36,14 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
  */
 function extractClaim(obj: Record<string, unknown>, path: string): string[] {
   if (!obj || !path) return []
-  
+
   const parts = path.split(/[/.]/);
   let current: unknown = obj
   for (const part of parts) {
     if (current == null || typeof current !== 'object') return []
     current = (current as Record<string, unknown>)[part]
   }
-  
+
   if (Array.isArray(current)) {
     return current.filter((item: unknown): item is string => typeof item === 'string')
   }
@@ -77,9 +78,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const res = await fetch('/api/settings/public/oidc')
         if (res.ok) {
-          const config = await res.json()
+          const config = parseApiResponse(PublicOidcConfigSchema, await res.json(), 'public/oidc')
           setOidcConfig(config)
-          
+
           if (config.enabled === 'true' && config.authority && config.clientId) {
             const um = new UserManager({
               authority: config.authority,
@@ -88,28 +89,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               post_logout_redirect_uri: window.location.origin + '/login',
               response_type: 'code',
               scope: 'openid profile email',
-              userStore: new WebStorageStateStore({ store: window.localStorage })
+              userStore: new WebStorageStateStore({ store: window.sessionStorage })
             })
             setUserManager(um)
-            
+
             const roleClaimPath = config.roleClaimPath || 'groups'
-            
+
             // Check for OIDC callback
             if (window.location.search.includes('code=') && window.location.search.includes('state=')) {
               try {
                 const cbUser = await um.signinCallback()
                 window.history.replaceState({}, document.title, window.location.pathname)
-                
+
                 if (cbUser) {
                   const claimedRoles = extractClaim(cbUser.profile as Record<string, unknown>, roleClaimPath)
                   const gnmRoles = mapToGnmRoles(claimedRoles)
-                  
+
                   setToken(cbUser.access_token)
                   setUser({
                     username: cbUser.profile?.preferred_username || cbUser.profile?.name || 'OIDC User',
                     roles: gnmRoles
                   })
-                  document.cookie = `jwt=${cbUser.access_token}; path=/; SameSite=Lax;`
                 }
                 setIsLoading(false)
                 oidcHandled = true
@@ -122,13 +122,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (oidcUser && !oidcUser.expired) {
                 const claimedRoles = extractClaim(oidcUser.profile as Record<string, unknown>, roleClaimPath)
                 const gnmRoles = mapToGnmRoles(claimedRoles)
-                
+
                 setToken(oidcUser.access_token)
                 setUser({
                   username: oidcUser.profile?.preferred_username || oidcUser.profile?.name || 'OIDC User',
                   roles: gnmRoles
                 })
-                document.cookie = `jwt=${oidcUser.access_token}; path=/; SameSite=Lax;`
                 setIsLoading(false)
                 oidcHandled = true
               }
@@ -141,14 +140,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (oidcHandled) return;
 
-      // 2. Hydrate local token if OIDC didn't take over
-      const savedToken = localStorage.getItem('gnm_token')
-      const savedUsername = localStorage.getItem('gnm_username')
-      const savedRoles = localStorage.getItem('gnm_roles')
-      const savedMustChange = localStorage.getItem('gnm_must_change_password')
+      // 2. Hydrate local token from sessionStorage (no persistent localStorage or JS cookies)
+      const savedToken = sessionStorage.getItem('gnm_token')
+      const savedUsername = sessionStorage.getItem('gnm_username')
+      const savedRoles = sessionStorage.getItem('gnm_roles')
+      const savedMustChange = sessionStorage.getItem('gnm_must_change_password')
 
       if (savedToken && savedUsername && savedRoles) {
-        document.cookie = `jwt=${savedToken}; path=/; SameSite=Lax;`
         setToken(savedToken)
         setUser({
           username: savedUsername,
@@ -165,15 +163,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   const login = (newToken: string, username: string, roles: string[], mustChange: boolean = false) => {
-    localStorage.setItem('gnm_token', newToken)
-    localStorage.setItem('gnm_username', username)
-    localStorage.setItem('gnm_roles', JSON.stringify(roles))
+    sessionStorage.setItem('gnm_token', newToken)
+    sessionStorage.setItem('gnm_username', username)
+    sessionStorage.setItem('gnm_roles', JSON.stringify(roles))
     if (mustChange) {
-      localStorage.setItem('gnm_must_change_password', 'true')
+      sessionStorage.setItem('gnm_must_change_password', 'true')
     } else {
-      localStorage.removeItem('gnm_must_change_password')
+      sessionStorage.removeItem('gnm_must_change_password')
     }
-    document.cookie = `jwt=${newToken}; path=/; SameSite=Lax;`
     setToken(newToken)
     setUser({ username, roles })
     setMustChangePassword(mustChange)
@@ -186,7 +183,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   const clearMustChangePassword = () => {
-    localStorage.removeItem('gnm_must_change_password')
+    sessionStorage.removeItem('gnm_must_change_password')
     setMustChangePassword(false)
   }
 
@@ -198,12 +195,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return
       }
     }
-    
-    localStorage.removeItem('gnm_token')
-    localStorage.removeItem('gnm_username')
-    localStorage.removeItem('gnm_roles')
-    localStorage.removeItem('gnm_must_change_password')
-    document.cookie = `jwt=; Max-Age=0; path=/; SameSite=Lax;`
+
+    sessionStorage.removeItem('gnm_token')
+    sessionStorage.removeItem('gnm_username')
+    sessionStorage.removeItem('gnm_roles')
+    sessionStorage.removeItem('gnm_must_change_password')
     setToken(null)
     setUser(null)
     setMustChangePassword(false)
@@ -211,24 +207,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const apiClient = async <T,>(url: string, options: RequestInit = {}): Promise<T> => {
     const headers = new Headers(options.headers || {})
-    
+
     let activeToken = token
     if (!activeToken) {
-        if (userManager) {
-            const u = await userManager.getUser()
-            if (u && !u.expired) {
-                activeToken = u.access_token
-            }
+      if (userManager) {
+        const u = await userManager.getUser()
+        if (u && !u.expired) {
+          activeToken = u.access_token
         }
-        if (!activeToken) {
-            activeToken = localStorage.getItem('gnm_token')
-        }
+      }
+      if (!activeToken) {
+        activeToken = sessionStorage.getItem('gnm_token')
+      }
     }
-    
+
     if (activeToken) {
       headers.set('Authorization', `Bearer ${activeToken}`)
     }
-    
+
     headers.set('Content-Type', 'application/json')
 
     const response = await fetch(url, {
@@ -236,10 +232,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       headers
     })
 
-    if (response.status === 401) {
+    if (response.status === 401 && !url.startsWith('/api/vault/unseal')) {
       await logout()
       if (!window.location.pathname.includes('/login')) {
-         window.location.href = '/login'
+        window.location.href = '/login'
       }
       throw new Error('Unauthorized. Redirecting to login.')
     }
@@ -262,7 +258,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const text = await response.text();
     if (!text) {
-        return {} as T;
+      return {} as T;
     }
     return JSON.parse(text) as T;
   }

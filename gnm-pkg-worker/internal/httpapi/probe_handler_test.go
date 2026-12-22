@@ -12,12 +12,19 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/skoczo/LanAlmanac/gnm-pkg-worker/internal/auth"
 	"golang.org/x/crypto/ssh"
 )
+
+var testNonceSeq atomic.Uint64
+
+func nextTestNonce() string {
+	return fmt.Sprintf("test-nonce-%d", testNonceSeq.Add(1))
+}
 
 func startHTTPTestSSHServer(t *testing.T) (host string, port int, fingerprint string) {
 	return startHTTPTestSSHServerWithHandler(t, func(cmd string) (string, string, uint32) {
@@ -112,10 +119,12 @@ func startHTTPTestSSHServerWithHandler(
 func signedJSONRequest(method, path string, payload any, now time.Time) *http.Request {
 	b, _ := json.Marshal(payload)
 	ts := strconv.FormatInt(now.Unix(), 10)
-	sig := auth.ComputeSignature([]byte(testWorkerSecret), method, path, ts, b)
+	nonce := nextTestNonce()
+	sig := auth.ComputeSignatureWithNonce([]byte(testWorkerSecret), method, path, ts, nonce, b)
 	req := httptest.NewRequest(method, path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(auth.HeaderTimestamp, ts)
+	req.Header.Set(auth.HeaderNonce, nonce)
 	req.Header.Set(auth.HeaderSignature, sig)
 	return req
 }
@@ -291,9 +300,11 @@ func TestProbeEndpoint_SuccessAndHostKeyMismatchAndValidation(t *testing.T) {
 		for _, path := range []string{"/v1/ssh/fingerprint", "/v1/probe"} {
 			badBody := []byte("{invalid-json")
 			ts := strconv.FormatInt(fixedNow.Unix(), 10)
-			sig := auth.ComputeSignature([]byte(testWorkerSecret), http.MethodPost, path, ts, badBody)
+			nonce := nextTestNonce()
+			sig := auth.ComputeSignatureWithNonce([]byte(testWorkerSecret), http.MethodPost, path, ts, nonce, badBody)
 			badReq := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(badBody))
 			badReq.Header.Set(auth.HeaderTimestamp, ts)
+			badReq.Header.Set(auth.HeaderNonce, nonce)
 			badReq.Header.Set(auth.HeaderSignature, sig)
 			badRec := httptest.NewRecorder()
 			handler.ServeHTTP(badRec, badReq)

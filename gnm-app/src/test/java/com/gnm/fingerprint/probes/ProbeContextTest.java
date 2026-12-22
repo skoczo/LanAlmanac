@@ -1,10 +1,10 @@
 package com.gnm.fingerprint.probes;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import com.gnm.model.FingerprintVector;
 import io.quarkus.test.junit.QuarkusTest;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 @QuarkusTest
 class ProbeContextTest {

@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.ws.rs.BadRequestException;
 import java.time.Instant;
-import java.time.ZonedDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +22,8 @@ class CronScheduleCalculatorTest {
         Instant nextUtc = calc.nextExecution("0 3 * * *", "UTC", base);
         assertEquals(Instant.parse("2026-03-16T03:00:00Z"), nextUtc);
 
-        List<Instant> previewWarsaw = calc.previewNextExecutions("30 2 * * 0", "Europe/Warsaw", base, 3);
+        List<Instant> previewWarsaw =
+                calc.previewNextExecutions("30 2 * * 0", "Europe/Warsaw", base, 3);
         assertEquals(3, previewWarsaw.size());
         for (int i = 0; i < previewWarsaw.size(); i++) {
             ZonedDateTime zdt = previewWarsaw.get(i).atZone(ZoneId.of("Europe/Warsaw"));
@@ -49,9 +50,12 @@ class CronScheduleCalculatorTest {
         CronScheduleCalculator calc = new CronScheduleCalculator();
         Instant base = Instant.parse("2026-03-15T10:00:00Z");
 
-        assertThrows(BadRequestException.class, () -> calc.nextExecution("invalid cron", "UTC", base));
-        assertThrows(BadRequestException.class, () -> calc.nextExecution("99 99 * * *", "UTC", base));
-        assertThrows(BadRequestException.class, () -> calc.nextExecution("0 3 * * *", "Mars/Phobos", base));
+        assertThrows(
+                BadRequestException.class, () -> calc.nextExecution("invalid cron", "UTC", base));
+        assertThrows(
+                BadRequestException.class, () -> calc.nextExecution("99 99 * * *", "UTC", base));
+        assertThrows(
+                BadRequestException.class,
+                () -> calc.nextExecution("0 3 * * *", "Mars/Phobos", base));
     }
 }
-

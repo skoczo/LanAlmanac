@@ -133,4 +133,3 @@ class OsProfileMatcherTest {
         assertTrue(failedVerify.isEmpty());
     }
 }
-

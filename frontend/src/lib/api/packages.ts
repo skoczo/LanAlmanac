@@ -83,13 +83,6 @@ export interface DeviceAvailableUpdateItem {
   checkedAt: string
 }
 
-export interface SudoersSnippet {
-  username: string
-  osProfileSlug: string
-  osProfileName: string
-  snippet: string
-}
-
 export interface PatchJobItem {
   id: string
   deviceId: string

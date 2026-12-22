@@ -19,7 +19,7 @@ export default defineConfig({
             output: {
                 manualChunks: {
                     vendor: ['react', 'react-dom', '@tanstack/react-router'],
-                    ui: ['lucide-react', 'recharts', 'reactflow'],
+                    icons: ['lucide-react'],
                     auth: ['oidc-client-ts', 'react-oidc-context']
                 }
             }

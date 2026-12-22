@@ -1,12 +1,14 @@
 plugins {
     java
     eclipse
-    id("io.quarkus") version "3.38.0"
+    checkstyle
+    pmd
+    id("io.quarkus") version "3.38.1"
+    id("info.solidsoft.pitest") version "1.15.0"
 }
 
 repositories {
     mavenCentral()
-    mavenLocal()
 }
 
 dependencies {
@@ -15,6 +17,14 @@ dependencies {
     // REST API & JSON
     implementation("io.quarkus:quarkus-rest")
     implementation("io.quarkus:quarkus-rest-jackson")
+    implementation("io.quarkus:quarkus-hibernate-validator")
+    implementation("io.quarkus:quarkus-smallrye-openapi")
+
+    // Health, Metrics & Resilience (Observability & Fault Tolerance)
+    implementation("io.quarkus:quarkus-smallrye-health")
+    implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
+    implementation("io.quarkus:quarkus-smallrye-fault-tolerance")
+    implementation("io.quarkus:quarkus-logging-json")
     
     // WebSocket
     implementation("io.quarkus:quarkus-websockets-next")
@@ -30,8 +40,7 @@ dependencies {
     implementation("io.quarkus:quarkus-jdbc-postgresql")
     implementation("io.quarkus:quarkus-flyway")
     
-    // Redis & Scheduler
-    implementation("io.quarkus:quarkus-redis-client")
+    // Scheduler
     implementation("io.quarkus:quarkus-scheduler")
     
     // Networking (pcap4j)
@@ -55,6 +64,8 @@ dependencies {
     testImplementation("io.quarkus:quarkus-jacoco")
     testImplementation("org.testcontainers:testcontainers:1.20.1")
     testImplementation("org.testcontainers:junit-jupiter:1.20.1")
+    testImplementation("com.tngtech.archunit:archunit-junit5:1.3.0")
+    testImplementation("net.jqwik:jqwik:1.9.1")
 }
 
 java {
@@ -74,10 +85,55 @@ tasks.withType<JavaCompile> {
 }
 
 tasks.withType<Test> {
-    ignoreFailures = true
+    ignoreFailures = false
     useJUnitPlatform {
         if (!project.hasProperty("includeE2E")) {
             excludeTags("e2e")
         }
+        if (!project.hasProperty("includePerf")) {
+            excludeTags("perf")
+        }
     }
+    if (project.hasProperty("perfMaxHeap")) {
+        maxHeapSize = project.property("perfMaxHeap").toString()
+    }
+    if (project.hasProperty("perfMaxCpus")) {
+        jvmArgs("-XX:ActiveProcessorCount=" + project.property("perfMaxCpus").toString())
+    }
+    System.getProperty("gnm.perf.counts")?.let {
+        systemProperty("gnm.perf.counts", it)
+    }
+}
+
+checkstyle {
+    toolVersion = "10.21.1"
+    configFile = rootProject.file("config/checkstyle/checkstyle.xml")
+    isIgnoreFailures = false
+    maxWarnings = 0
+}
+
+tasks.named<Checkstyle>("checkstyleTest") {
+    ignoreFailures = true
+}
+
+pmd {
+    toolVersion = "7.9.0"
+    isConsoleOutput = true
+    ruleSetFiles = files(rootProject.file("config/pmd/ruleset.xml"))
+    ruleSets = listOf()
+    isIgnoreFailures = false
+}
+
+tasks.named<Pmd>("pmdTest") {
+    ignoreFailures = true
+}
+
+pitest {
+    junit5PluginVersion.set("1.2.1")
+    targetClasses.set(listOf("com.gnm.service.VaultEngine", "com.gnm.auth.PasswordService"))
+    targetTests.set(listOf("com.gnm.service.VaultEngineUnitTest", "com.gnm.auth.PasswordServiceUnitTest"))
+    threads.set(4)
+    outputFormats.set(listOf("HTML", "XML"))
+    mutationThreshold.set(60)
+    timestampedReports.set(false)
 }

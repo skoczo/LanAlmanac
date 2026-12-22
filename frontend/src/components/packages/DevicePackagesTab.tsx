@@ -5,19 +5,15 @@ import {
   DevicePackageItem,
   DevicePackageScanResult,
   OsProfileSummary,
-  PatchJobItem,
-  SudoersSnippet
+  PatchJobItem
 } from '../../lib/api/packages'
 import {
   AlertTriangle,
   ArrowUpCircle,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Cpu,
   Download,
-  FileCode2,
   KeyRound,
   Lock,
   Package,
@@ -27,10 +23,10 @@ import {
   ShieldCheck,
   Terminal,
   Unlock,
-  X,
   XCircle
 } from 'lucide-react'
 import { PatchJobLogModal } from './PatchJobLogModal'
+import { DeviceScheduleCard } from './DeviceScheduleCard'
 
 interface Props {
   deviceId: string
@@ -53,8 +49,6 @@ export const DevicePackagesTab: React.FC<Props> = ({ deviceId, rebootRequired })
   const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [startingPatchJob, setStartingPatchJob] = useState(false)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
-  const [sudoersModal, setSudoersModal] = useState<SudoersSnippet | null>(null)
-  const [copied, setCopied] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [lastScan, setLastScan] = useState<DevicePackageScanResult | null>(null)
   const [selectedPkgs, setSelectedPkgs] = useState<string[]>([])
@@ -196,17 +190,6 @@ export const DevicePackagesTab: React.FC<Props> = ({ deviceId, rebootRequired })
       setErrorMsg(err instanceof Error ? err.message : 'Failed to launch patch job')
     } finally {
       setStartingPatchJob(false)
-    }
-  }
-
-  const handleConfigureSudoers = async () => {
-    setErrorMsg(null)
-    try {
-      const data = await apiClient<SudoersSnippet>(`/api/devices/${deviceId}/sudoers`)
-      setSudoersModal(data)
-      setCopied(false)
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to generate sudoers configuration')
     }
   }
 
@@ -363,18 +346,12 @@ export const DevicePackagesTab: React.FC<Props> = ({ deviceId, rebootRequired })
               <RefreshCcw className={`w-3.5 h-3.5 ${detecting ? 'animate-spin' : ''}`} />
               Detect OS
             </button>
-
-            <button
-              type="button"
-              onClick={handleConfigureSudoers}
-              className="px-3 py-1.5 rounded-lg border border-border-subtle bg-bg-surface-raised text-xs font-semibold text-text-primary hover:border-accent-primary flex items-center gap-1.5 cursor-pointer"
-            >
-              <FileCode2 className="w-3.5 h-3.5 text-accent-info" />
-              Configure sudoers.d
-            </button>
           </div>
         </div>
       </div>
+
+      {/* Per-Device Automation Schedule Card */}
+      <DeviceScheduleCard deviceId={deviceId} />
 
       {/* Active Running Operation Banner */}
       {activeRunningJob && (
@@ -733,49 +710,6 @@ export const DevicePackagesTab: React.FC<Props> = ({ deviceId, rebootRequired })
             }
           }}
         />
-      )}
-
-      {/* Sudoers Modal */}
-      {sudoersModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-bg-surface rounded-2xl w-full max-w-2xl shadow-2xl border border-border-subtle flex flex-col">
-            <div className="p-5 border-b border-border-subtle flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-base">
-                  Least-Privilege Sudoers Configuration ({sudoersModal.osProfileName})
-                </h3>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Install on remote host for user <code className="font-mono">{sudoersModal.username}</code>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSudoersModal(null)}
-                className="text-text-muted hover:text-text-primary p-1 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              <pre className="p-4 rounded-xl bg-bg-base border border-border-subtle font-mono text-xs text-text-primary overflow-x-auto whitespace-pre-wrap">
-                {sudoersModal.snippet}
-              </pre>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(sudoersModal.snippet)
-                    setCopied(true)
-                  }}
-                  className="px-3.5 py-1.5 rounded-lg bg-accent-primary text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? 'Copied!' : 'Copy Snippet'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   )

@@ -32,7 +32,8 @@ class ProfileValidatorTest {
                         "ALL",
                         List.of(
                                 new DetectionCondition("kernel", "EQUALS", "Linux"),
-                                new DetectionCondition("os.id_or_like", "CONTAINS_TOKEN", "debian")),
+                                new DetectionCondition(
+                                        "os.id_or_like", "CONTAINS_TOKEN", "debian")),
                         "command -v dpkg-query >/dev/null 2>&1");
         p.environmentVars = Map.of("LC_ALL", "C", "LANG", "C");
         p.inventorySpec =
@@ -69,7 +70,8 @@ class ProfileValidatorTest {
                         Map.of("DEBIAN_FRONTEND", "noninteractive"),
                         1800,
                         300);
-        p.vulnerabilitySpec = new VulnerabilitySpec(true, "Debian:{{os.version_major}}", "SOURCE_PACKAGE");
+        p.vulnerabilitySpec =
+                new VulnerabilitySpec(true, "Debian:{{os.version_major}}", "SOURCE_PACKAGE");
         p.privilegeSpec =
                 new PrivilegeSpec(
                         "SUDO_NOPASSWD",
@@ -148,5 +150,27 @@ class ProfileValidatorTest {
                         "pkg:deb/{{os.id}}/{{name}}@{{version}}");
         assertThrows(IllegalArgumentException.class, () -> validator.validate(badTimeout));
     }
-}
 
+    @Test
+    void acceptsSudoAndCustomElevationModesWithPromptRegex() {
+        OsProfile sudoProfile = validDebianProfile();
+        sudoProfile.privilegeSpec =
+                new PrivilegeSpec(
+                        "SUDO",
+                        "sudo -S -p '[sudo] password: ' {{command}}",
+                        null,
+                        "(?i)\\[sudo\\] password:",
+                        null);
+        assertDoesNotThrow(() -> validator.validate(sudoProfile));
+
+        OsProfile customProfile = validDebianProfile();
+        customProfile.privilegeSpec =
+                new PrivilegeSpec("CUSTOM", "doas {{command}}", null, "(?i)password:?\\s*$", null);
+        assertDoesNotThrow(() -> validator.validate(customProfile));
+
+        OsProfile badRegexProfile = validDebianProfile();
+        badRegexProfile.privilegeSpec =
+                new PrivilegeSpec("SUDO", "sudo {{command}}", null, "[unclosed regex", null);
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(badRegexProfile));
+    }
+}

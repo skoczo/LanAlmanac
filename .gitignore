@@ -2,6 +2,8 @@
 .gradle/
 build/
 
+workdir
+
 # --- Quarkus ---
 .quarkus/
 target/
@@ -67,3 +69,7 @@ frontend/*.tsbuildinfo
 
 # --- Agent Scripts ---
 .agent_scripts/
+
+# --- Test Caches ---
+.jqwik-database
+**/.jqwik-database

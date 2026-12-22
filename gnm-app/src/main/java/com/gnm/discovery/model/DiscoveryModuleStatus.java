@@ -20,10 +20,10 @@ public class DiscoveryModuleStatus {
         DISABLED
     }
 
-    public DiscoveryModuleStatus() {
-    }
+    public DiscoveryModuleStatus() {}
 
-    public DiscoveryModuleStatus(String id, String name, Status status, String currentActivity, boolean enabled) {
+    public DiscoveryModuleStatus(
+            String id, String name, Status status, String currentActivity, boolean enabled) {
         this.id = id;
         this.name = name;
         this.status = status;

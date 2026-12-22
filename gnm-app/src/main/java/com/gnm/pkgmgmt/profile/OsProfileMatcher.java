@@ -66,8 +66,7 @@ public class OsProfileMatcher {
         return Boolean.TRUE.equals(verifyResults.get(profile.slug));
     }
 
-    private static boolean evaluateCondition(
-            DetectionCondition cond, Map<String, String> facts) {
+    private static boolean evaluateCondition(DetectionCondition cond, Map<String, String> facts) {
         if (cond == null || cond.fact() == null || cond.op() == null) {
             return false;
         }
@@ -78,8 +77,7 @@ public class OsProfileMatcher {
             case "EQUALS" -> factVal.equalsIgnoreCase(expected);
             case "NOT_EQUALS" -> !factVal.equalsIgnoreCase(expected);
             case "PREFIX" ->
-                    factVal.toLowerCase(Locale.ROOT)
-                            .startsWith(expected.toLowerCase(Locale.ROOT));
+                    factVal.toLowerCase(Locale.ROOT).startsWith(expected.toLowerCase(Locale.ROOT));
             case "CONTAINS_TOKEN" -> containsToken(factVal, expected);
             case "IN" -> matchesAnyTokenInList(factVal, expected);
             case "REGEX" -> Pattern.compile(expected).matcher(factVal).find();
@@ -117,4 +115,3 @@ public class OsProfileMatcher {
         return false;
     }
 }
-

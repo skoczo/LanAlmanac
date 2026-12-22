@@ -11,6 +11,10 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * JPA entity storing a sequenced log line emitted during a {@link PatchJob} execution for
+ * historical replay and auditing.
+ */
 @Entity
 @Table(name = "patch_job_log")
 @IdClass(PatchJobLog.PatchJobLogId.class)
@@ -57,4 +61,3 @@ public class PatchJobLog extends PanacheEntityBase {
     @Column(name = "line", nullable = false)
     public String line;
 }
-

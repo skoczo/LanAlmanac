@@ -1,20 +1,18 @@
 package com.gnm.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.*;
 import java.time.Instant;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "fingerprint_vector")
 public class FingerprintVector extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "physical_device_id", nullable = false)
@@ -44,7 +42,9 @@ public class FingerprintVector extends PanacheEntityBase {
     public String httpServerHeader;
 
     @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "fingerprint_vector_ssh_keys", joinColumns = @JoinColumn(name = "fingerprint_vector_id"))
+    @CollectionTable(
+            name = "fingerprint_vector_ssh_keys",
+            joinColumns = @JoinColumn(name = "fingerprint_vector_id"))
     @Column(name = "ssh_host_key")
     public List<String> sshHostKeys = new ArrayList<>();
 

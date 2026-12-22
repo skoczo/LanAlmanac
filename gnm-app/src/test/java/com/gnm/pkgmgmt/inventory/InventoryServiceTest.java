@@ -164,13 +164,10 @@ class InventoryServiceTest {
         List<DevicePackage> stored = new ArrayList<>(List.of(existing));
 
         when(workerClient.collectInventory(any(), any(), any(), any(), any(), any()))
-                .thenThrow(
-                        new PkgWorkerException("COMMAND_TIMEOUT", "dpkg-query timed out", 502));
+                .thenThrow(new PkgWorkerException("COMMAND_TIMEOUT", "dpkg-query timed out", 502));
 
-        assertThrows(
-                PkgWorkerException.class, () -> service.executeScanInMemory(device, stored));
+        assertThrows(PkgWorkerException.class, () -> service.executeScanInMemory(device, stored));
         assertEquals(1, stored.size(), "existing packages must not be wiped on failed scan");
         verify(eventBus, never()).fireAsync(any());
     }
 }
-

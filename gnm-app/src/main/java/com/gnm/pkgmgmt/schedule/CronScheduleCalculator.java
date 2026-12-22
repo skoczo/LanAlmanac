@@ -11,8 +11,8 @@ import java.util.BitSet;
 import java.util.List;
 
 /**
- * Standard 5-field POSIX cron calculator (`minute hour day-of-month month day-of-week`)
- * with full timezone support.
+ * Standard 5-field POSIX cron calculator (`minute hour day-of-month month day-of-week`) with full
+ * timezone support.
  */
 @ApplicationScoped
 public class CronScheduleCalculator {
@@ -63,7 +63,8 @@ public class CronScheduleCalculator {
         }
         String[] parts = expr.trim().split("\\s+");
         if (parts.length != 5) {
-            throw new BadRequestException("Cron expression must have 5 fields (min hour dom month dow)");
+            throw new BadRequestException(
+                    "Cron expression must have 5 fields (min hour dom month dow)");
         }
         BitSet minutes = parseField(parts[0], 0, 59, false);
         BitSet hours = parseField(parts[1], 0, 23, false);
@@ -153,4 +154,3 @@ public class CronScheduleCalculator {
         }
     }
 }
-

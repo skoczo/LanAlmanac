@@ -1,7 +1,6 @@
 package sshclient
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -208,6 +207,30 @@ func buildAuthMethod(authType AuthType, secret []byte) (ssh.AuthMethod, error) {
 // ExecBuffered executes a command over SSH, reading stdout and stderr concurrently
 // to prevent SSH window deadlocks, and enforces a strict byte cap on output.
 func (c *Conn) ExecBuffered(ctx context.Context, command string, env map[string]string, maxBytes int64) (ExecResult, error) {
+	return c.ExecBufferedWithStdin(ctx, command, env, maxBytes, nil)
+}
+
+// ExecBufferedWithStdin executes a command over SSH with optional stdin input (e.g., sudo password),
+// reading stdout and stderr concurrently, and enforcing a strict byte cap on output.
+// stdinData is zeroized immediately upon completion.
+func (c *Conn) ExecBufferedWithStdin(ctx context.Context, command string, env map[string]string, maxBytes int64, stdinData []byte) (ExecResult, error) {
+	return c.ExecBufferedWithPrompt(ctx, command, env, maxBytes, stdinData, nil)
+}
+
+// ExecBufferedWithPrompt executes a command over SSH with optional prompt-triggered stdin input,
+// reading stdout and stderr concurrently, and enforcing a strict byte cap on output.
+// If promptRegex is provided, stdinData is written only when stdout or stderr output matches promptRegex.
+// If promptRegex is nil and stdinData is non-empty, stdinData is written immediately.
+// stdinData is zeroized immediately upon completion.
+func (c *Conn) ExecBufferedWithPrompt(
+	ctx context.Context,
+	command string,
+	env map[string]string,
+	maxBytes int64,
+	stdinData []byte,
+	promptRegex *regexp.Regexp,
+) (ExecResult, error) {
+	defer clear(stdinData)
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxOutputBytes
 	}
@@ -222,6 +245,55 @@ func (c *Conn) ExecBuffered(ctx context.Context, command string, env map[string]
 		return ExecResult{}, fmt.Errorf("create SSH session: %w", err)
 	}
 	defer sess.Close()
+
+	var (
+		stdinPipe  io.WriteCloser
+		promptMu   sync.Mutex
+		promptSent bool
+		recentBuf  bytes.Buffer
+	)
+
+	if len(stdinData) > 0 {
+		pPipe, pErr := sess.StdinPipe()
+		if pErr != nil {
+			return ExecResult{}, fmt.Errorf("open stdin pipe: %w", pErr)
+		}
+		stdinPipe = pPipe
+		defer stdinPipe.Close()
+
+		if promptRegex == nil {
+			go func() {
+				_, _ = stdinPipe.Write(stdinData)
+				if !bytes.HasSuffix(stdinData, []byte("\n")) {
+					_, _ = stdinPipe.Write([]byte("\n"))
+				}
+			}()
+			promptSent = true
+		}
+	}
+
+	checkPrompt := func(chunk []byte) {
+		if promptRegex == nil || len(stdinData) == 0 {
+			return
+		}
+		promptMu.Lock()
+		defer promptMu.Unlock()
+		if promptSent {
+			return
+		}
+		recentBuf.Write(chunk)
+		if recentBuf.Len() > 4096 {
+			discard := recentBuf.Len() - 4096
+			_ = recentBuf.Next(discard)
+		}
+		if promptRegex.Match(recentBuf.Bytes()) {
+			_, _ = stdinPipe.Write(stdinData)
+			if !bytes.HasSuffix(stdinData, []byte("\n")) {
+				_, _ = stdinPipe.Write([]byte("\n"))
+			}
+			promptSent = true
+		}
+	}
 
 	stdoutPipe, err := sess.StdoutPipe()
 	if err != nil {
@@ -244,11 +316,11 @@ func (c *Conn) ExecBuffered(ctx context.Context, command string, env map[string]
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		stdoutErr = readBoundedStream(stdoutPipe, &stdoutBuf, maxBytes)
+		stdoutErr = readBoundedStreamWithCallback(stdoutPipe, &stdoutBuf, maxBytes, checkPrompt)
 	}()
 	go func() {
 		defer wg.Done()
-		stderrErr = readBoundedStream(stderrPipe, &stderrBuf, maxBytes)
+		stderrErr = readBoundedStreamWithCallback(stderrPipe, &stderrBuf, maxBytes, checkPrompt)
 	}()
 
 	waitCh := make(chan error, 1)
@@ -298,6 +370,35 @@ func (c *Conn) ExecStreaming(
 	idleTimeout time.Duration,
 	onLine func(stream, line string),
 ) (int, error) {
+	return c.ExecStreamingWithPrompt(ctx, command, env, idleTimeout, nil, nil, onLine)
+}
+
+// ExecStreamingWithStdin executes a command over SSH with optional stdin input, streaming stdout and stderr lines concurrently
+// in real time and enforcing both total duration and idle timeouts. stdinData is zeroized immediately upon completion.
+func (c *Conn) ExecStreamingWithStdin(
+	ctx context.Context,
+	command string,
+	env map[string]string,
+	idleTimeout time.Duration,
+	stdinData []byte,
+	onLine func(stream, line string),
+) (int, error) {
+	return c.ExecStreamingWithPrompt(ctx, command, env, idleTimeout, stdinData, nil, onLine)
+}
+
+// ExecStreamingWithPrompt executes a command over SSH with optional prompt-triggered stdin input,
+// streaming stdout and stderr lines concurrently in real time and enforcing both total duration and idle timeouts.
+// stdinData is zeroized immediately upon completion.
+func (c *Conn) ExecStreamingWithPrompt(
+	ctx context.Context,
+	command string,
+	env map[string]string,
+	idleTimeout time.Duration,
+	stdinData []byte,
+	promptRegex *regexp.Regexp,
+	onLine func(stream, line string),
+) (int, error) {
+	defer clear(stdinData)
 	fullCmd, err := PrependPOSIXEnv(command, env)
 	if err != nil {
 		return -1, err
@@ -308,6 +409,55 @@ func (c *Conn) ExecStreaming(
 		return -1, &ConnectionLostError{Message: "SSH session creation failed: " + err.Error()}
 	}
 	defer sess.Close()
+
+	var (
+		stdinPipe  io.WriteCloser
+		promptMu   sync.Mutex
+		promptSent bool
+		recentBuf  bytes.Buffer
+	)
+
+	if len(stdinData) > 0 {
+		pPipe, pErr := sess.StdinPipe()
+		if pErr != nil {
+			return -1, fmt.Errorf("open stdin pipe: %w", pErr)
+		}
+		stdinPipe = pPipe
+		defer stdinPipe.Close()
+
+		if promptRegex == nil {
+			go func() {
+				_, _ = stdinPipe.Write(stdinData)
+				if !bytes.HasSuffix(stdinData, []byte("\n")) {
+					_, _ = stdinPipe.Write([]byte("\n"))
+				}
+			}()
+			promptSent = true
+		}
+	}
+
+	checkPrompt := func(chunk []byte) {
+		if promptRegex == nil || len(stdinData) == 0 {
+			return
+		}
+		promptMu.Lock()
+		defer promptMu.Unlock()
+		if promptSent {
+			return
+		}
+		recentBuf.Write(chunk)
+		if recentBuf.Len() > 4096 {
+			discard := recentBuf.Len() - 4096
+			_ = recentBuf.Next(discard)
+		}
+		if promptRegex.Match(recentBuf.Bytes()) {
+			_, _ = stdinPipe.Write(stdinData)
+			if !bytes.HasSuffix(stdinData, []byte("\n")) {
+				_, _ = stdinPipe.Write([]byte("\n"))
+			}
+			promptSent = true
+		}
+	}
 
 	stdoutPipe, err := sess.StdoutPipe()
 	if err != nil {
@@ -336,15 +486,35 @@ func (c *Conn) ExecStreaming(
 
 	streamReader := func(tag string, r io.Reader) {
 		defer wg.Done()
-		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			touch()
-			if onLine != nil {
-				line := sc.Text()
-				onLineMu.Lock()
-				onLine(tag, line)
-				onLineMu.Unlock()
+		buf := make([]byte, 4096)
+		var lineBuf bytes.Buffer
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				touch()
+				chunk := buf[:n]
+				checkPrompt(chunk)
+				for _, b := range chunk {
+					if b == '\n' {
+						line := lineBuf.String()
+						lineBuf.Reset()
+						if onLine != nil {
+							onLineMu.Lock()
+							onLine(tag, line)
+							onLineMu.Unlock()
+						}
+					} else if b != '\r' {
+						lineBuf.WriteByte(b)
+					}
+				}
+			}
+			if err != nil {
+				if lineBuf.Len() > 0 && onLine != nil {
+					onLineMu.Lock()
+					onLine(tag, lineBuf.String())
+					onLineMu.Unlock()
+				}
+				break
 			}
 		}
 	}
@@ -401,13 +571,31 @@ func (c *Conn) ExecStreaming(
 }
 
 func readBoundedStream(r io.Reader, dst *bytes.Buffer, maxBytes int64) error {
+	return readBoundedStreamWithCallback(r, dst, maxBytes, nil)
+}
+
+func readBoundedStreamWithCallback(r io.Reader, dst *bytes.Buffer, maxBytes int64, onChunk func([]byte)) error {
 	limited := io.LimitReader(r, maxBytes+1)
-	n, err := dst.ReadFrom(limited)
-	if err != nil {
-		return err
-	}
-	if n > maxBytes {
-		return &OutputLimitError{Message: fmt.Sprintf("Command output exceeded %d bytes", maxBytes)}
+	buf := make([]byte, 4096)
+	var totalRead int64
+	for {
+		n, err := limited.Read(buf)
+		if n > 0 {
+			totalRead += int64(n)
+			if totalRead > maxBytes {
+				return &OutputLimitError{Message: fmt.Sprintf("Command output exceeded %d bytes", maxBytes)}
+			}
+			dst.Write(buf[:n])
+			if onChunk != nil {
+				onChunk(buf[:n])
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return err
+		}
 	}
 	return nil
 }

@@ -1,5 +1,9 @@
 package com.gnm.resource;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.*;
+
 import com.gnm.model.NetworkLink;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.enums.DeviceStatus;
@@ -8,16 +12,11 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-
-import static io.restassured.RestAssured.given;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.hamcrest.Matchers.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class DeviceResourceTest {
@@ -26,7 +25,7 @@ class DeviceResourceTest {
     @Transactional
     void setup() {
         PhysicalDevice.deleteAll();
-        
+
         PhysicalDevice device = new PhysicalDevice();
         device.displayName = "Test Device";
         device.deviceType = DeviceType.ROUTER;
@@ -38,43 +37,45 @@ class DeviceResourceTest {
 
     @Test
     void testGetAllDevicesWithoutAuth() {
-        given()
-          .when().get("/api/devices")
-          .then()
-             .statusCode(401);
+        given().when().get("/api/devices").then().statusCode(401);
     }
 
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testGetAllDevicesWithAuth() {
-        given()
-          .when().get("/api/devices")
-          .then()
-             .statusCode(200)
-             .body("size()", is(1))
-             .body("[0].displayName", is("Test Device"));
+        given().when()
+                .get("/api/devices")
+                .then()
+                .statusCode(200)
+                .body("size()", is(1))
+                .body("[0].displayName", is("Test Device"));
     }
 
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testGetAllDevicesWithFingerprintMdnsServices() {
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
-            PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-            com.gnm.model.FingerprintVector fp = new com.gnm.model.FingerprintVector();
-            fp.physicalDevice = device;
-            fp.mdnsServices = List.of("_http._tcp.local", "_googlecast._tcp.local");
-            fp.openPorts = List.of(80, 443, 8080);
-            fp.capturedAt = Instant.now();
-            fp.persist();
-        });
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice device = PhysicalDevice.findAll().firstResult();
+                            com.gnm.model.FingerprintVector fp =
+                                    new com.gnm.model.FingerprintVector();
+                            fp.physicalDevice = device;
+                            fp.mdnsServices = List.of("_http._tcp.local", "_googlecast._tcp.local");
+                            fp.openPorts = List.of(80, 443, 8080);
+                            fp.capturedAt = Instant.now();
+                            fp.persist();
+                        });
 
-        given()
-          .when().get("/api/devices")
-          .then()
-             .statusCode(200)
-             .body("size()", is(1))
-             .body("[0].fingerprints[0].mdnsServices", hasItems("_http._tcp.local", "_googlecast._tcp.local"))
-             .body("[0].fingerprints[0].openPorts", hasItems(80, 443, 8080));
+        given().when()
+                .get("/api/devices")
+                .then()
+                .statusCode(200)
+                .body("size()", is(1))
+                .body(
+                        "[0].fingerprints[0].mdnsServices",
+                        hasItems("_http._tcp.local", "_googlecast._tcp.local"))
+                .body("[0].fingerprints[0].openPorts", hasItems(80, 443, 8080));
     }
 
     @Test
@@ -82,21 +83,21 @@ class DeviceResourceTest {
     @Transactional
     void testGetDeviceById() {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-        
-        given()
-          .when().get("/api/devices/" + device.id)
-          .then()
-             .statusCode(200)
-             .body("displayName", is("Test Device"));
+
+        given().when()
+                .get("/api/devices/" + device.id)
+                .then()
+                .statusCode(200)
+                .body("displayName", is("Test Device"));
     }
 
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testGetDeviceByIdNotFound() {
-        given()
-          .when().get("/api/devices/00000000-0000-0000-0000-000000000000")
-          .then()
-             .statusCode(404);
+        given().when()
+                .get("/api/devices/00000000-0000-0000-0000-000000000000")
+                .then()
+                .statusCode(404);
     }
 
     @Test
@@ -104,15 +105,22 @@ class DeviceResourceTest {
     @Transactional
     void testUpdateDeviceDetails() {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-        
-        given()
-          .contentType(ContentType.JSON)
-          .body(Map.of("displayName", "Updated Name", "deviceType", "SWITCH", "manufacturer", "Cisco"))
-          .when().put("/api/devices/" + device.id)
-          .then()
-             .statusCode(200)
-             .body("displayName", is("Updated Name"))
-             .body("deviceType", is("SWITCH"));
+
+        given().contentType(ContentType.JSON)
+                .body(
+                        Map.of(
+                                "displayName",
+                                "Updated Name",
+                                "deviceType",
+                                "SWITCH",
+                                "manufacturer",
+                                "Cisco"))
+                .when()
+                .put("/api/devices/" + device.id)
+                .then()
+                .statusCode(200)
+                .body("displayName", is("Updated Name"))
+                .body("deviceType", is("SWITCH"));
     }
 
     @Test
@@ -120,14 +128,14 @@ class DeviceResourceTest {
     @Transactional
     void testUpdateDeviceState() {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-        
-        given()
-          .contentType(ContentType.JSON)
-          .body(Map.of("managementState", "MANAGED"))
-          .when().put("/api/devices/" + device.id + "/state")
-          .then()
-             .statusCode(200)
-             .body("managementState", is("MANAGED"));
+
+        given().contentType(ContentType.JSON)
+                .body(Map.of("managementState", "MANAGED"))
+                .when()
+                .put("/api/devices/" + device.id + "/state")
+                .then()
+                .statusCode(200)
+                .body("managementState", is("MANAGED"));
     }
 
     @Test
@@ -135,73 +143,85 @@ class DeviceResourceTest {
     @Transactional
     void testUpdateDeviceLabels() {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-        
-        given()
-          .contentType(ContentType.JSON)
-          .body(List.of("core", "router"))
-          .when().put("/api/devices/" + device.id + "/labels")
-          .then()
-             .statusCode(200)
-             .body("labels", hasItems("core", "router"));
+
+        given().contentType(ContentType.JSON)
+                .body(List.of("core", "router"))
+                .when()
+                .put("/api/devices/" + device.id + "/labels")
+                .then()
+                .statusCode(200)
+                .body("labels", hasItems("core", "router"));
     }
 
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testAddDeviceLink() {
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
-            PhysicalDevice target = new PhysicalDevice();
-            target.displayName = "Target Device";
-            target.deviceType = DeviceType.SWITCH;
-            target.firstSeen = Instant.now();
-            target.lastSeen = Instant.now();
-            target.status = DeviceStatus.ONLINE;
-            target.persist();
-        });
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice target = new PhysicalDevice();
+                            target.displayName = "Target Device";
+                            target.deviceType = DeviceType.SWITCH;
+                            target.firstSeen = Instant.now();
+                            target.lastSeen = Instant.now();
+                            target.status = DeviceStatus.ONLINE;
+                            target.persist();
+                        });
 
-        PhysicalDevice source = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> (PhysicalDevice) PhysicalDevice.findAll().firstResult());
-        PhysicalDevice target = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> (PhysicalDevice) PhysicalDevice.find("displayName", "Target Device").firstResult());
+        PhysicalDevice source =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(() -> (PhysicalDevice) PhysicalDevice.findAll().firstResult());
+        PhysicalDevice target =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () ->
+                                        (PhysicalDevice)
+                                                PhysicalDevice.find("displayName", "Target Device")
+                                                        .firstResult());
 
-        given()
-          .contentType(ContentType.JSON)
-          .body(Map.of("targetDeviceId", target.id.toString()))
-          .when().post("/api/devices/" + source.id + "/links")
-          .then()
-             .statusCode(200)
-             .body("targetDevice.id", is(target.id.toString()))
-             .body("discoveryProtocol", is("MANUAL"));
+        given().contentType(ContentType.JSON)
+                .body(Map.of("targetDeviceId", target.id.toString()))
+                .when()
+                .post("/api/devices/" + source.id + "/links")
+                .then()
+                .statusCode(200)
+                .body("targetDevice.id", is(target.id.toString()))
+                .body("discoveryProtocol", is("MANUAL"));
     }
+
     @Test
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testGetTopology() {
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().run(() -> {
-            PhysicalDevice source = new PhysicalDevice();
-            source.displayName = "Topo Source";
-            source.firstSeen = Instant.now();
-            source.lastSeen = Instant.now();
-            source.managementState = com.gnm.model.enums.ManagementState.MANAGED;
-            source.persist();
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice source = new PhysicalDevice();
+                            source.displayName = "Topo Source";
+                            source.firstSeen = Instant.now();
+                            source.lastSeen = Instant.now();
+                            source.managementState = com.gnm.model.enums.ManagementState.MANAGED;
+                            source.persist();
 
-            PhysicalDevice target = new PhysicalDevice();
-            target.displayName = "Topo Target";
-            target.firstSeen = Instant.now();
-            target.lastSeen = Instant.now();
-            target.managementState = com.gnm.model.enums.ManagementState.DISCOVERED;
-            target.persist();
+                            PhysicalDevice target = new PhysicalDevice();
+                            target.displayName = "Topo Target";
+                            target.firstSeen = Instant.now();
+                            target.lastSeen = Instant.now();
+                            target.managementState = com.gnm.model.enums.ManagementState.DISCOVERED;
+                            target.persist();
 
-            NetworkLink link = new NetworkLink();
-            link.sourceDevice = source;
-            link.targetDevice = target;
-            link.sourceInterface = "eth0";
-            link.targetInterface = "eth1";
-            link.discoveryProtocol = com.gnm.model.enums.DiscoveryProtocol.MANUAL;
-            link.lastVerified = Instant.now();
-            link.persist();
-        });
+                            NetworkLink link = new NetworkLink();
+                            link.sourceDevice = source;
+                            link.targetDevice = target;
+                            link.sourceInterface = "eth0";
+                            link.targetInterface = "eth1";
+                            link.discoveryProtocol = com.gnm.model.enums.DiscoveryProtocol.MANUAL;
+                            link.lastVerified = Instant.now();
+                            link.persist();
+                        });
 
-        io.restassured.response.Response response = given()
-          .contentType(ContentType.JSON)
-          .when().get("/api/topology");
-          
+        io.restassured.response.Response response =
+                given().contentType(ContentType.JSON).when().get("/api/topology");
+
         response.then().statusCode(200);
         System.out.println("TOPOLOGY RESPONSE: " + response.getBody().asString());
     }
@@ -210,19 +230,19 @@ class DeviceResourceTest {
     @TestSecurity(user = "admin", roles = "gnm-admin")
     @Transactional
     void testManualAddDevice() {
-        given()
-          .contentType(ContentType.JSON)
-          .body(Map.of(
-              "ipAddress", "192.168.1.50",
-              "displayName", "Manual Server",
-              "deviceType", "SERVER",
-              "locationNote", "Rack 1"
-          ))
-          .when().post("/api/devices/manual")
-          .then()
-             .statusCode(201)
-             .body("displayName", is("Manual Server"))
-             .body("deviceType", is("SERVER"));
+        given().contentType(ContentType.JSON)
+                .body(
+                        Map.of(
+                                "ipAddress", "192.168.1.50",
+                                "displayName", "Manual Server",
+                                "deviceType", "SERVER",
+                                "locationNote", "Rack 1"))
+                .when()
+                .post("/api/devices/manual")
+                .then()
+                .statusCode(201)
+                .body("displayName", is("Manual Server"))
+                .body("deviceType", is("SERVER"));
     }
 
     @Test
@@ -230,15 +250,9 @@ class DeviceResourceTest {
     @Transactional
     void testDeleteDevice() {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
-        given()
-          .when().delete("/api/devices/" + device.id)
-          .then()
-             .statusCode(204);
+        given().when().delete("/api/devices/" + device.id).then().statusCode(204);
 
-        given()
-          .when().get("/api/devices/" + device.id)
-          .then()
-             .statusCode(404);
+        given().when().get("/api/devices/" + device.id).then().statusCode(404);
     }
 
     @Test
@@ -254,39 +268,40 @@ class DeviceResourceTest {
         service.protocol = "TCP";
         service.label = "Web UI";
 
-        given()
-          .contentType(ContentType.JSON)
-          .body(service)
-          .when().post("/api/devices/" + device.id + "/services")
-          .then()
-             .statusCode(200)
-             .body("port", is(8080))
-             .body("serviceType", is("HTTP"));
+        given().contentType(ContentType.JSON)
+                .body(service)
+                .when()
+                .post("/api/devices/" + device.id + "/services")
+                .then()
+                .statusCode(200)
+                .body("port", is(8080))
+                .body("serviceType", is("HTTP"));
 
         // Get services
-        List<Map<String, Object>> services = given()
-          .when().get("/api/devices/" + device.id + "/services")
-          .then()
-             .statusCode(200)
-             .extract().body().jsonPath().getList(".");
+        List<Map<String, Object>> services =
+                given().when()
+                        .get("/api/devices/" + device.id + "/services")
+                        .then()
+                        .statusCode(200)
+                        .extract()
+                        .body()
+                        .jsonPath()
+                        .getList(".");
 
         assertThat(services.size(), greaterThanOrEqualTo(1));
         String serviceId = (String) services.get(0).get("id");
 
         // Update service
-        given()
-          .contentType(ContentType.JSON)
-          .body(Map.of("label", "Custom Web"))
-          .when().put("/api/devices/" + device.id + "/services/" + serviceId)
-          .then()
-             .statusCode(200)
-             .body("label", is("Custom Web"));
+        given().contentType(ContentType.JSON)
+                .body(Map.of("label", "Custom Web"))
+                .when()
+                .put("/api/devices/" + device.id + "/services/" + serviceId)
+                .then()
+                .statusCode(200)
+                .body("label", is("Custom Web"));
 
         // Delete service
-        given()
-          .when().delete("/api/devices/services/" + serviceId)
-          .then()
-             .statusCode(204);
+        given().when().delete("/api/devices/services/" + serviceId).then().statusCode(204);
     }
 
     @Test
@@ -296,25 +311,20 @@ class DeviceResourceTest {
         PhysicalDevice device = PhysicalDevice.findAll().firstResult();
 
         // Trigger probe update
-        given()
-          .contentType(ContentType.JSON)
-          .body(List.of("192.168.1.1"))
-          .when().post("/api/devices/probe-update")
-          .then()
-             .statusCode(202);
+        given().contentType(ContentType.JSON)
+                .body(List.of("192.168.1.1"))
+                .when()
+                .post("/api/devices/probe-update")
+                .then()
+                .statusCode(202);
 
         // Get correlation history
-        given()
-          .when().get("/api/devices/" + device.id + "/correlation-history")
-          .then()
-             .statusCode(200);
+        given().when()
+                .get("/api/devices/" + device.id + "/correlation-history")
+                .then()
+                .statusCode(200);
 
         // Get status history
-        given()
-          .when().get("/api/devices/" + device.id + "/status-history")
-          .then()
-             .statusCode(200);
-
+        given().when().get("/api/devices/" + device.id + "/status-history").then().statusCode(200);
     }
 }
-

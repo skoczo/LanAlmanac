@@ -120,7 +120,16 @@ public class UpdateResource {
 
         @Override
         public int hashCode() {
-            int result = java.util.Objects.hash(deviceId, ipAddress, username, port, serviceId, sshHostKey, sshHostKeyTrusted, command);
+            int result =
+                    java.util.Objects.hash(
+                            deviceId,
+                            ipAddress,
+                            username,
+                            port,
+                            serviceId,
+                            sshHostKey,
+                            sshHostKeyTrusted,
+                            command);
             result = 31 * result + java.util.Arrays.hashCode(encryptedPayload);
             result = 31 * result + java.util.Arrays.hashCode(noncePayload);
             return result;
@@ -128,9 +137,19 @@ public class UpdateResource {
 
         @Override
         public String toString() {
-            return "UpdateTarget[deviceId=" + deviceId + ", ipAddress=" + ipAddress + ", username=" + username + ", port=" + port + "]";
+            return "UpdateTarget[deviceId="
+                    + deviceId
+                    + ", ipAddress="
+                    + ipAddress
+                    + ", username="
+                    + username
+                    + ", port="
+                    + port
+                    + "]";
         }
     }
+
+    @Inject com.gnm.auth.AccessPolicy accessPolicy;
 
     @Inject
     public UpdateResource(
@@ -157,6 +176,14 @@ public class UpdateResource {
             }
             throw new WebApplicationException(Response.Status.UNAUTHORIZED);
         }
+        if (accessPolicy != null
+                && !accessPolicy.can(
+                        securityIdentity, com.gnm.auth.Permissions.PACKAGE_PATCH, id)) {
+            if (sink != null && !sink.isClosed()) {
+                sink.close();
+            }
+            throw new WebApplicationException(Response.Status.FORBIDDEN);
+        }
 
         if (!vaultEngine.isUnsealed()) {
             sink.send(sse.newEvent("Error: Vault is sealed."));
@@ -171,11 +198,12 @@ public class UpdateResource {
             return;
         }
 
-        String ipAddress = device.identities.stream()
-                .filter(i -> i.current)
-                .map(i -> i.ipAddress)
-                .findFirst()
-                .orElse(null);
+        String ipAddress =
+                device.identities.stream()
+                        .filter(i -> i.current)
+                        .map(i -> i.ipAddress)
+                        .findFirst()
+                        .orElse(null);
 
         if (ipAddress == null) {
             sink.send(sse.newEvent("Error: Device has no active IP."));
@@ -183,11 +211,14 @@ public class UpdateResource {
             return;
         }
 
-        Credential cred = device.credentials.stream()
-                .filter(c -> c.credentialType == CredentialType.PASSWORD
-                        || c.credentialType == CredentialType.SSH_KEY)
-                .findFirst()
-                .orElse(null);
+        Credential cred =
+                device.credentials.stream()
+                        .filter(
+                                c ->
+                                        c.credentialType == CredentialType.PASSWORD
+                                                || c.credentialType == CredentialType.SSH_KEY)
+                        .findFirst()
+                        .orElse(null);
 
         if (cred == null) {
             sink.send(sse.newEvent("Error: No SSH credentials found for device."));
@@ -195,10 +226,11 @@ public class UpdateResource {
             return;
         }
 
-        NetworkService sshService = device.services.stream()
-                .filter(s -> "SSH".equalsIgnoreCase(s.serviceType))
-                .findFirst()
-                .orElse(null);
+        NetworkService sshService =
+                device.services.stream()
+                        .filter(s -> "SSH".equalsIgnoreCase(s.serviceType))
+                        .findFirst()
+                        .orElse(null);
 
         String profileCommand = resolveProfileUpgradeCommand(device);
         if (profileCommand == null) {
@@ -207,17 +239,18 @@ public class UpdateResource {
             return;
         }
 
-        UpdateTarget target = new UpdateTarget(
-                id,
-                ipAddress,
-                cred.username,
-                cred.port != null ? cred.port : 22,
-                Arrays.copyOf(cred.encryptedPayload, cred.encryptedPayload.length),
-                Arrays.copyOf(cred.noncePayload, cred.noncePayload.length),
-                sshService != null ? sshService.id : null,
-                sshService != null ? sshService.sshHostKey : null,
-                sshService != null && Boolean.TRUE.equals(sshService.sshHostKeyTrusted),
-                profileCommand);
+        UpdateTarget target =
+                new UpdateTarget(
+                        id,
+                        ipAddress,
+                        cred.username,
+                        cred.port != null ? cred.port : 22,
+                        Arrays.copyOf(cred.encryptedPayload, cred.encryptedPayload.length),
+                        Arrays.copyOf(cred.noncePayload, cred.noncePayload.length),
+                        sshService != null ? sshService.id : null,
+                        sshService != null ? sshService.sshHostKey : null,
+                        sshService != null && Boolean.TRUE.equals(sshService.sshHostKeyTrusted),
+                        profileCommand);
 
         Thread.startVirtualThread(() -> executeUpdate(target, sink, sse));
     }
@@ -267,47 +300,55 @@ public class UpdateResource {
     void executeUpdate(UpdateTarget target, SseEventSink sink, Sse sse) {
         long deadlineMs = System.currentTimeMillis() + MAX_SESSION_DURATION_MS;
         SshClient client = SshClient.setUpDefaultClient();
-        client.setServerKeyVerifier((clientSession, remoteAddress, serverKey) -> {
-            String fingerprint = KeyUtils.getFingerPrint(BuiltinDigests.sha256, serverKey);
-            if (target.sshHostKey() == null || target.sshHostKey().isBlank()) {
-                if (target.serviceId() != null) {
-                    QuarkusTransaction.requiringNew().run(() -> {
-                        NetworkService s = NetworkService.findById(target.serviceId());
-                        if (s != null) {
-                            s.sshHostKey = fingerprint;
-                            s.sshHostKeyTrusted = false;
-                            s.persist();
+        client.setServerKeyVerifier(
+                (clientSession, remoteAddress, serverKey) -> {
+                    String fingerprint = KeyUtils.getFingerPrint(BuiltinDigests.sha256, serverKey);
+                    if (target.sshHostKey() == null || target.sshHostKey().isBlank()) {
+                        if (target.serviceId() != null) {
+                            QuarkusTransaction.requiringNew()
+                                    .run(
+                                            () -> {
+                                                NetworkService s =
+                                                        NetworkService.findById(target.serviceId());
+                                                if (s != null) {
+                                                    s.sshHostKey = fingerprint;
+                                                    s.sshHostKeyTrusted = false;
+                                                    s.persist();
+                                                }
+                                            });
                         }
-                    });
-                }
-                sink.send(sse.newEvent(
-                        "Error: SSH host key is not trusted. Fingerprint: " + fingerprint));
-                return false;
-            }
-            if (!target.sshHostKey().equals(fingerprint)) {
-                sink.send(sse.newEvent("Error: SSH host key mismatch detected."));
-                return false;
-            }
-            if (!target.sshHostKeyTrusted()) {
-                sink.send(sse.newEvent("Error: SSH host key is not trusted."));
-                return false;
-            }
-            return true;
-        });
+                        sink.send(
+                                sse.newEvent(
+                                        "Error: SSH host key is not trusted. Fingerprint: "
+                                                + fingerprint));
+                        return false;
+                    }
+                    if (!target.sshHostKey().equals(fingerprint)) {
+                        sink.send(sse.newEvent("Error: SSH host key mismatch detected."));
+                        return false;
+                    }
+                    if (!target.sshHostKeyTrusted()) {
+                        sink.send(sse.newEvent("Error: SSH host key is not trusted."));
+                        return false;
+                    }
+                    return true;
+                });
         client.start();
 
         byte[] decryptedBytes = null;
         char[] passwordChars = null;
         try {
-            ClientSession session = client.connect(target.username(), target.ipAddress(), target.port())
-                    .verify(10000)
-                    .getSession();
+            ClientSession session =
+                    client.connect(target.username(), target.ipAddress(), target.port())
+                            .verify(10000)
+                            .getSession();
 
-            Set<ClientSession.ClientSessionEvent> kexEvents = session.waitFor(
-                    EnumSet.of(
-                            ClientSession.ClientSessionEvent.WAIT_AUTH,
-                            ClientSession.ClientSessionEvent.CLOSED),
-                    10000);
+            Set<ClientSession.ClientSessionEvent> kexEvents =
+                    session.waitFor(
+                            EnumSet.of(
+                                    ClientSession.ClientSessionEvent.WAIT_AUTH,
+                                    ClientSession.ClientSessionEvent.CLOSED),
+                            10000);
             if (kexEvents.contains(ClientSession.ClientSessionEvent.CLOSED)
                     || !kexEvents.contains(ClientSession.ClientSessionEvent.WAIT_AUTH)) {
                 return;
@@ -317,7 +358,7 @@ public class UpdateResource {
             CharBuffer charBuffer = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(decryptedBytes));
             passwordChars = new char[charBuffer.remaining()];
             charBuffer.get(passwordChars);
-            if ( charBuffer.hasArray() ) {
+            if (charBuffer.hasArray()) {
                 Arrays.fill(charBuffer.array(), '\0');
             }
             Arrays.fill(decryptedBytes, (byte) 0);
@@ -409,15 +450,17 @@ public class UpdateResource {
                     ticketService.consume(ticket, AuthTicket.PURPOSE_SSE_UPDATE, deviceId);
             if (consumed.isEmpty() || !hasOperatorOrAdminRole(consumed.get().roles())) {
                 return Uni.createFrom()
-                        .failure(new AuthenticationFailedException("Invalid or missing SSE ticket"));
+                        .failure(
+                                new AuthenticationFailedException("Invalid or missing SSE ticket"));
             }
 
             AuthTicket authTicket = consumed.get();
-            SecurityIdentity identity = QuarkusSecurityIdentity.builder()
-                    .setPrincipal(new QuarkusPrincipal(authTicket.username()))
-                    .addRoles(authTicket.roles())
-                    .addAttribute(SSE_TICKET_ATTR, authTicket)
-                    .build();
+            SecurityIdentity identity =
+                    QuarkusSecurityIdentity.builder()
+                            .setPrincipal(new QuarkusPrincipal(authTicket.username()))
+                            .addRoles(authTicket.roles())
+                            .addAttribute(SSE_TICKET_ATTR, authTicket)
+                            .build();
             return Uni.createFrom().item(identity);
         }
 
@@ -433,8 +476,9 @@ public class UpdateResource {
         @Override
         public Uni<HttpCredentialTransport> getCredentialTransport(RoutingContext context) {
             return Uni.createFrom()
-                    .item(new HttpCredentialTransport(
-                            HttpCredentialTransport.Type.OTHER_HEADER, "X-GNM-SSE-Ticket"));
+                    .item(
+                            new HttpCredentialTransport(
+                                    HttpCredentialTransport.Type.OTHER_HEADER, "X-GNM-SSE-Ticket"));
         }
     }
 }

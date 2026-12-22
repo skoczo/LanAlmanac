@@ -200,6 +200,18 @@ export const DeviceScheduleCard: React.FC<Props> = ({ deviceId }) => {
               className="w-full px-2.5 py-1.5 rounded-lg bg-bg-base border border-border-subtle font-mono text-xs text-text-primary"
               placeholder="0 4 * * *"
             />
+            <div className="flex flex-wrap gap-1 pt-1">
+              {CRON_PRESETS.map((p) => (
+                <button
+                  key={p.cron}
+                  type="button"
+                  onClick={() => setUpdateCheckCron(p.cron)}
+                  className="px-2 py-0.5 rounded bg-bg-base border border-border-subtle text-[10px] text-text-secondary hover:border-accent-primary cursor-pointer"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
           </div>
           {schedule?.nextUpdateCheckRunAt && updateCheckEnabled && (
             <p className="text-[11px] text-text-muted font-mono">

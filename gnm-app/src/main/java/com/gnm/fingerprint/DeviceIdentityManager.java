@@ -1,16 +1,15 @@
 package com.gnm.fingerprint;
 
-
+import com.gnm.model.*;
+import com.gnm.model.enums.*;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.jboss.logging.Logger;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import com.gnm.model.*;
-import com.gnm.model.enums.*;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
 
 @ApplicationScoped
 public class DeviceIdentityManager {
@@ -29,39 +28,182 @@ public class DeviceIdentityManager {
     private final FingerprintEngine fingerprintEngine;
     private final DeviceLivenessManager livenessManager;
 
-    @ConfigProperty(name = "gnm.fingerprint.merge-threshold", defaultValue = "0.75") Double mergeThreshold;
-    private final java.util.concurrent.locks.ReentrantLock dbLock = new java.util.concurrent.locks.ReentrantLock();
-    public void lock() { dbLock.lock(); }
-    public void unlock() { dbLock.unlock(); }
+    @ConfigProperty(name = "gnm.fingerprint.merge-threshold", defaultValue = "0.75")
+    Double mergeThreshold;
+
+    @ConfigProperty(name = "gnm.identity.allow-manual-placeholder", defaultValue = "false")
+    boolean allowManualPlaceholder = false;
+
+    private static final int LOCK_STRIPES = 64;
+    private final java.util.concurrent.locks.ReentrantLock dbLock =
+            new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.locks.ReentrantLock[] stripeLocks = initStripes();
+
+    private static java.util.concurrent.locks.ReentrantLock[] initStripes() {
+        java.util.concurrent.locks.ReentrantLock[] locks =
+                new java.util.concurrent.locks.ReentrantLock[LOCK_STRIPES];
+        for (int i = 0; i < LOCK_STRIPES; i++) {
+            locks[i] = new java.util.concurrent.locks.ReentrantLock();
+        }
+        return locks;
+    }
+
+    public void lock() {
+        dbLock.lock();
+    }
+
+    public boolean tryLock(long timeout, java.util.concurrent.TimeUnit unit)
+            throws InterruptedException {
+        return dbLock.tryLock(timeout, unit);
+    }
+
+    public void unlock() {
+        dbLock.unlock();
+    }
+
+    public void lockForKey(String key) {
+        int idx = Math.floorMod(key != null ? key.hashCode() : 0, LOCK_STRIPES);
+        stripeLocks[idx].lock();
+    }
+
+    public boolean tryLockForKey(String key, long timeout, java.util.concurrent.TimeUnit unit)
+            throws InterruptedException {
+        int idx = Math.floorMod(key != null ? key.hashCode() : 0, LOCK_STRIPES);
+        return stripeLocks[idx].tryLock(timeout, unit);
+    }
+
+    public void unlockForKey(String key) {
+        int idx = Math.floorMod(key != null ? key.hashCode() : 0, LOCK_STRIPES);
+        stripeLocks[idx].unlock();
+    }
+
+    private static boolean hasCandidateSignals(FingerprintVector candidate) {
+        if (candidate == null) {
+            return false;
+        }
+        return (candidate.dhcpOption55 != null && !candidate.dhcpOption55.isBlank())
+                || (candidate.dhcpOption60 != null && !candidate.dhcpOption60.isBlank())
+                || (candidate.tcpFingerprint != null && !candidate.tcpFingerprint.isBlank())
+                || (candidate.mdnsServices != null && !candidate.mdnsServices.isEmpty())
+                || (candidate.openPorts != null && !candidate.openPorts.isEmpty())
+                || (candidate.httpServerHeader != null && !candidate.httpServerHeader.isBlank())
+                || (candidate.tlsJa4 != null && !candidate.tlsJa4.isBlank())
+                || (candidate.tlsCertSubject != null && !candidate.tlsCertSubject.isBlank())
+                || (candidate.ssdpUsn != null && !candidate.ssdpUsn.isBlank())
+                || (candidate.hostname != null && !candidate.hostname.isBlank())
+                || (candidate.sshHostKeys != null && !candidate.sshHostKeys.isEmpty());
+    }
+
+    private static List<FingerprintVector> findCandidateVectors(FingerprintVector candidate) {
+        if (candidate != null) {
+            boolean hasHost = candidate.hostname != null && !candidate.hostname.isBlank();
+            boolean hasD55 = candidate.dhcpOption55 != null && !candidate.dhcpOption55.isBlank();
+            boolean hasD60 = candidate.dhcpOption60 != null && !candidate.dhcpOption60.isBlank();
+            boolean hasSsdp = candidate.ssdpUsn != null && !candidate.ssdpUsn.isBlank();
+            if (hasHost || hasD55 || hasD60 || hasSsdp) {
+                StringBuilder jpql =
+                        new StringBuilder(
+                                "select distinct f from FingerprintVector f "
+                                        + "left join fetch f.physicalDevice d "
+                                        + "left join fetch d.identities where (");
+                java.util.List<Object> params = new ArrayList<>();
+                boolean first = true;
+                int idx = 1;
+                if (hasHost) {
+                    jpql.append("f.hostname = ?").append(idx++);
+                    params.add(candidate.hostname);
+                    first = false;
+                }
+                if (hasD55) {
+                    if (!first) jpql.append(" or ");
+                    jpql.append("f.dhcpOption55 = ?").append(idx++);
+                    params.add(candidate.dhcpOption55);
+                    first = false;
+                }
+                if (hasD60) {
+                    if (!first) jpql.append(" or ");
+                    jpql.append("f.dhcpOption60 = ?").append(idx++);
+                    params.add(candidate.dhcpOption60);
+                    first = false;
+                }
+                if (hasSsdp) {
+                    if (!first) jpql.append(" or ");
+                    jpql.append("f.ssdpUsn = ?").append(idx);
+                    params.add(candidate.ssdpUsn);
+                }
+                jpql.append(")");
+                List<FingerprintVector> bucketed =
+                        FingerprintVector.find(jpql.toString(), params.toArray()).list();
+                if (!bucketed.isEmpty()) {
+                    return bucketed;
+                }
+            }
+        }
+        return FingerprintVector.find(
+                        "select distinct f from FingerprintVector f "
+                                + "left join fetch f.physicalDevice d "
+                                + "left join fetch d.identities order by f.capturedAt desc")
+                .page(io.quarkus.panache.common.Page.of(0, 250))
+                .list();
+    }
 
     @jakarta.transaction.Transactional(jakarta.transaction.Transactional.TxType.REQUIRES_NEW)
-    protected void saveSightingInTransaction(NetworkSighting sighting, FingerprintVector candidate, String resolvedHostname) {
-        boolean sightingIsPlaceholder = sighting.macAddress == null || sighting.macAddress.equals(DEFAULT_MAC_ZERO) || sighting.macAddress.isEmpty();
+    protected void saveSightingInTransaction(
+            NetworkSighting sighting, FingerprintVector candidate, String resolvedHostname) {
+        long txStartNanos = System.nanoTime();
+        boolean sightingIsPlaceholder =
+                sighting.macAddress == null
+                        || sighting.macAddress.equals(DEFAULT_MAC_ZERO)
+                        || sighting.macAddress.isEmpty();
 
-        // 2. Look for existing identity (do not match historical non-current placeholder MAC records)
+        // 2. Look for existing identity (do not match historical non-current placeholder MAC
+        // records)
         NetworkIdentity identity = null;
         if (!sightingIsPlaceholder) {
-            identity = NetworkIdentity.find("select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.macAddress = ?2", 
-                    sighting.ipAddress, sighting.macAddress).firstResult();
+            identity =
+                    NetworkIdentity.find(
+                                    "select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.macAddress = ?2",
+                                    sighting.ipAddress,
+                                    sighting.macAddress)
+                            .firstResult();
         }
 
         if (identity == null) {
             // Check if there is an active identity on this IP first
-            NetworkIdentity activeIdOnIp = NetworkIdentity.find("select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.current = true", sighting.ipAddress).firstResult();
+            NetworkIdentity activeIdOnIp =
+                    NetworkIdentity.find(
+                                    "select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.current = true",
+                                    sighting.ipAddress)
+                            .firstResult();
             if (activeIdOnIp != null) {
-                boolean activeIsPlaceholder = activeIdOnIp.macAddress == null || activeIdOnIp.macAddress.equals(DEFAULT_MAC_ZERO) || activeIdOnIp.macAddress.isEmpty();
-                boolean derivedMacMatch = isDerivedMacMatch(sighting.macAddress, activeIdOnIp.macAddress);
-                boolean allowPlaceholderReuse = sightingIsPlaceholder
-                        && (activeIsPlaceholder || activeIdOnIp.physicalDevice.status == DeviceStatus.ONLINE);
+                boolean activeIsPlaceholder =
+                        activeIdOnIp.macAddress == null
+                                || activeIdOnIp.macAddress.equals(DEFAULT_MAC_ZERO)
+                                || activeIdOnIp.macAddress.isEmpty();
+                boolean derivedMacMatch =
+                        isDerivedMacMatch(sighting.macAddress, activeIdOnIp.macAddress);
+                boolean allowPlaceholderReuse =
+                        sightingIsPlaceholder
+                                && (activeIsPlaceholder
+                                        || activeIdOnIp.physicalDevice.status
+                                                == DeviceStatus.ONLINE);
 
-                // Reuse activeIdOnIp if placeholder (for online/placeholder devices) OR if sighting MAC is derived from active MAC (e.g. VAP / randomized MAC on OpenWrt/Linux)
+                // Reuse activeIdOnIp if placeholder (for online/placeholder devices) OR if sighting
+                // MAC is derived from active MAC (e.g. VAP / randomized MAC on OpenWrt/Linux)
                 if (allowPlaceholderReuse || activeIsPlaceholder || derivedMacMatch) {
                     identity = activeIdOnIp;
                     if (!sightingIsPlaceholder && activeIsPlaceholder) {
-                        // ARP scan upgraded a placeholder MAC to a real MAC — record this in the correlation history.
+                        // ARP scan upgraded a placeholder MAC to a real MAC — record this in the
+                        // correlation history.
                         String oldMac = identity.macAddress;
                         identity.macAddress = sighting.macAddress;
-                        LOG.info("MAC address resolved for IP " + sighting.ipAddress + ": " + oldMac + " -> " + sighting.macAddress);
+                        LOG.info(
+                                "MAC address resolved for IP "
+                                        + sighting.ipAddress
+                                        + ": "
+                                        + oldMac
+                                        + " -> "
+                                        + sighting.macAddress);
                         FingerprintCorrelationEvent macEvent = new FingerprintCorrelationEvent();
                         macEvent.physicalDevice = identity.physicalDevice;
                         macEvent.ipAddress = sighting.ipAddress;
@@ -69,8 +211,12 @@ public class DeviceIdentityManager {
                         macEvent.hostname = identity.hostname;
                         macEvent.decisionType = "MAC_RESOLVED";
                         macEvent.confidenceScore = 0.9;
-                        macEvent.details = "MAC address resolved from ARP scan: " + sighting.macAddress
-                                + (isGloballyUniqueMac(sighting.macAddress) ? " (globally unique)" : " (locally administered / randomized)");
+                        macEvent.details =
+                                "MAC address resolved from ARP scan: "
+                                        + sighting.macAddress
+                                        + (isGloballyUniqueMac(sighting.macAddress)
+                                                ? " (globally unique)"
+                                                : " (locally administered / randomized)");
                         macEvent.timestamp = sighting.observedAt;
                         macEvent.persist();
                     }
@@ -78,27 +224,41 @@ public class DeviceIdentityManager {
             }
 
             if (identity == null) {
-                boolean isTestMode = io.quarkus.runtime.LaunchMode.current() == io.quarkus.runtime.LaunchMode.TEST;
-                boolean isManual = isTestMode || "MANUAL_DISCOVERY".equals(sighting.source);
+                boolean isManual =
+                        allowManualPlaceholder || "MANUAL_DISCOVERY".equals(sighting.source);
 
-                boolean hasMetadata = (candidate.hostname != null && !candidate.hostname.isEmpty())
-                        || (candidate.dhcpOption55 != null && !candidate.dhcpOption55.isEmpty())
-                        || (candidate.dhcpOption60 != null && !candidate.dhcpOption60.isEmpty())
-                        || (candidate.openPorts != null && !candidate.openPorts.isEmpty())
-                        || (candidate.sshHostKeys != null && !candidate.sshHostKeys.isEmpty());
+                boolean hasMetadata =
+                        (candidate.hostname != null && !candidate.hostname.isEmpty())
+                                || (candidate.dhcpOption55 != null
+                                        && !candidate.dhcpOption55.isEmpty())
+                                || (candidate.dhcpOption60 != null
+                                        && !candidate.dhcpOption60.isEmpty())
+                                || (candidate.openPorts != null && !candidate.openPorts.isEmpty())
+                                || (candidate.sshHostKeys != null
+                                        && !candidate.sshHostKeys.isEmpty());
 
-                boolean isPlaceholderMac = sighting.macAddress == null || sighting.macAddress.isEmpty() || "00:00:00:00:00:00".equals(sighting.macAddress);
-                boolean isRandomizedMac = !isPlaceholderMac && !isGloballyUniqueMac(sighting.macAddress);
+                boolean isPlaceholderMac =
+                        sighting.macAddress == null
+                                || sighting.macAddress.isEmpty()
+                                || "00:00:00:00:00:00".equals(sighting.macAddress);
+                boolean isRandomizedMac =
+                        !isPlaceholderMac && !isGloballyUniqueMac(sighting.macAddress);
 
-                // Defer creating NEW physical devices for 0-signal background sightings (placeholder or randomized MAC) until fingerprint metadata arrives.
-                // However, a placeholder MAC MUST always be deferred in background scans, because without a MAC we cannot track it across IPs.
+                // Defer creating NEW physical devices for 0-signal background sightings
+                // (placeholder or randomized MAC) until fingerprint metadata arrives.
+                // However, a placeholder MAC MUST always be deferred in background scans, because
+                // without a MAC we cannot track it across IPs.
                 if (!isManual) {
                     if (isPlaceholderMac) {
-                        LOG.debug("Deferring new device creation: placeholder MAC on IP " + sighting.ipAddress);
+                        LOG.debug(
+                                "Deferring new device creation: placeholder MAC on IP "
+                                        + sighting.ipAddress);
                         return;
                     }
                     if (isRandomizedMac && !hasMetadata) {
-                        LOG.debug("Deferring new device creation: 0-signal randomized MAC on IP " + sighting.ipAddress);
+                        LOG.debug(
+                                "Deferring new device creation: 0-signal randomized MAC on IP "
+                                        + sighting.ipAddress);
                         return;
                     }
                 }
@@ -106,121 +266,211 @@ public class DeviceIdentityManager {
         }
 
         if (identity != null) {
-            // Identity exists -> update timestamps
-            identity.lastSeen = sighting.observedAt;
-            
-            // Check if hostname needs to be updated/resolved (Only if NOT MANAGED)
-            if (identity.physicalDevice.managementState != com.gnm.model.enums.ManagementState.MANAGED && (identity.hostname == null || identity.hostname.isEmpty())) {
-                if (resolvedHostname != null) {
-                    identity.hostname = resolvedHostname;
-                    if (identity.physicalDevice.displayName.startsWith("Discovered Host ")) {
-                        identity.physicalDevice.displayName = resolvedHostname;
-                    }
-                }
+            PhysicalDevice device = identity.physicalDevice;
+            boolean statusChanged = (device.status != DeviceStatus.ONLINE);
+            boolean needsIdentityCurrentSync = !Boolean.TRUE.equals(identity.current);
+            boolean hasSignals = hasCandidateSignals(candidate);
+
+            // Fast-path: if the device is already ONLINE, this identity is already current,
+            // there are no new fingerprint signals, and DB lastSeen was updated recently (<120s),
+            // refresh in-memory liveness only and skip all PostgreSQL row locks/writes.
+            if (!statusChanged
+                    && !needsIdentityCurrentSync
+                    && !hasSignals
+                    && device.lastSeen != null
+                    && sighting.observedAt != null
+                    && !sighting.observedAt.isAfter(device.lastSeen.plusSeconds(120))) {
+                livenessManager.recordActivity(sighting.ipAddress);
+                return;
             }
 
-            PhysicalDevice device = identity.physicalDevice;
-            
-            boolean statusChanged = (device.status != DeviceStatus.ONLINE);
+            // Canonical lock order: update & flush physical_device BEFORE mutating network_identity
+            // so concurrent transactions never deadlock between physical_device and
+            // network_identity.
+            if (device.managementState != com.gnm.model.enums.ManagementState.MANAGED
+                    && (identity.hostname == null || identity.hostname.isEmpty())
+                    && resolvedHostname != null
+                    && device.displayName.startsWith("Discovered Host ")) {
+                device.displayName = resolvedHostname;
+            }
             device.status = DeviceStatus.ONLINE;
             device.lastSeen = sighting.observedAt;
             device.consecutiveMissedProbes = 0; // Reset on any successful sighting
-            
-            // Keep identities current only if already current on a different interface/MAC and seen recently (within last 30 minutes)
-            java.time.Instant recentCutoff = java.time.Instant.now().minus(30, java.time.temporal.ChronoUnit.MINUTES);
-            List<NetworkIdentity> allIdentities = NetworkIdentity.list("physicalDevice.id", device.id);
-            for (NetworkIdentity oldId : allIdentities) {
-                boolean sameMac = oldId.macAddress != null && identity.macAddress != null
-                        && oldId.macAddress.equalsIgnoreCase(identity.macAddress);
-                if (oldId.id.equals(identity.id)
-                        || (Boolean.TRUE.equals(oldId.current) && !sameMac && oldId.lastSeen != null && oldId.lastSeen.isAfter(recentCutoff))) {
-                    oldId.current = true;
-                } else {
-                    oldId.current = false;
+            device.persistAndFlush();
+
+            identity.lastSeen = sighting.observedAt;
+            if (device.managementState != com.gnm.model.enums.ManagementState.MANAGED
+                    && (identity.hostname == null || identity.hostname.isEmpty())
+                    && resolvedHostname != null) {
+                identity.hostname = resolvedHostname;
+            }
+
+            if (needsIdentityCurrentSync || statusChanged) {
+                // Keep identities current only if already current on a different interface/MAC and
+                // seen recently (within last 30 minutes)
+                java.time.Instant recentCutoff =
+                        java.time.Instant.now().minus(30, java.time.temporal.ChronoUnit.MINUTES);
+                List<NetworkIdentity> allIdentities =
+                        NetworkIdentity.find("physicalDevice.id = ?1 order by id asc", device.id)
+                                .list();
+                for (NetworkIdentity oldId : allIdentities) {
+                    boolean sameMac =
+                            oldId.macAddress != null
+                                    && identity.macAddress != null
+                                    && oldId.macAddress.equalsIgnoreCase(identity.macAddress);
+                    if (oldId.id.equals(identity.id)
+                            || (Boolean.TRUE.equals(oldId.current)
+                                    && !sameMac
+                                    && oldId.lastSeen != null
+                                    && oldId.lastSeen.isAfter(recentCutoff))) {
+                        oldId.current = true;
+                    } else {
+                        oldId.current = false;
+                    }
+                    oldId.persist();
                 }
-                oldId.persist();
             }
-            
-            // Merge matching candidate signals to historical vector
-            FingerprintVector historical = FingerprintVector.find("physicalDevice.id = ?1", device.id).firstResult();
-            if (historical != null) {
-                fingerprintEngine.checkSignatureMutations(candidate, historical, sighting);
-                fingerprintEngine.mergeVectors(candidate, historical);
+
+            if (hasCandidateSignals(candidate)) {
+                // Merge matching candidate signals to historical vector
+                FingerprintVector historical =
+                        FingerprintVector.find("physicalDevice.id = ?1", device.id).firstResult();
+                if (historical != null) {
+                    fingerprintEngine.checkSignatureMutations(candidate, historical, sighting);
+                    fingerprintEngine.mergeVectors(candidate, historical);
+                }
             }
-            
+
             device.persist();
             identity.persist();
 
-            // Enforce IP Uniqueness for this IP
-            enforceIpUniqueness(sighting.ipAddress, device.id);
+            // Enforce IP Uniqueness when status changed or this identity just became current
+            if (statusChanged || needsIdentityCurrentSync) {
+                enforceIpUniqueness(sighting.ipAddress, device.id);
+            }
             livenessManager.recordActivity(sighting.ipAddress);
 
+            long totalTxMs =
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                            System.nanoTime() - txStartNanos);
+            if (totalTxMs > 500) {
+                LOG.warnf(
+                        "Slow saveSightingInTransaction (%dms) for ip=%s device=%s statusChanged=%s currentSync=%s hasSignals=%s",
+                        totalTxMs,
+                        sighting.ipAddress,
+                        device.id,
+                        statusChanged,
+                        needsIdentityCurrentSync,
+                        hasSignals);
+            }
+
             if (statusChanged) {
-                eventBroadcaster.fireAsync(new FingerprintEngine.DeviceEvent("STATUS_CHANGE", device.id.toString(), device.displayName, "ONLINE", sighting.ipAddress));
+                eventBroadcaster.fireAsync(
+                        new FingerprintEngine.DeviceEvent(
+                                "STATUS_CHANGE",
+                                device.id.toString(),
+                                device.displayName,
+                                "ONLINE",
+                                sighting.ipAddress));
             }
             return;
         }
 
-        // 3b. Match against existing devices using Similarity Engine
-        List<FingerprintVector> allFingerprints = FingerprintVector.list("select distinct f from FingerprintVector f left join fetch f.physicalDevice d left join fetch d.identities");
+        // 3b. Phase A: O(1) indexed lookup by exact MAC when sighting MAC is real
+        if (!sightingIsPlaceholder) {
+            NetworkIdentity knownByMac =
+                    NetworkIdentity.find(
+                                    "select n from NetworkIdentity n join fetch n.physicalDevice "
+                                            + "where upper(n.macAddress) = ?1 order by n.lastSeen desc",
+                                    sighting.macAddress.toUpperCase(java.util.Locale.ROOT))
+                            .firstResult();
+            if (knownByMac != null && knownByMac.physicalDevice != null) {
+                identity = knownByMac;
+            }
+        }
+
+        // Phase B: Bucketed candidate similarity scan only for unknown or randomized MACs
+        List<FingerprintVector> allFingerprints = List.of();
+        if (identity == null) {
+            allFingerprints = findCandidateVectors(candidate);
+        }
         PhysicalDevice bestMatch = null;
         double bestScore = 0.0;
         List<String> bestDetails = new ArrayList<>();
         boolean matchedViaExactMac = false;
 
-        for (FingerprintVector hist : allFingerprints) {
-            boolean macMismatch = false;
-            boolean exactMacMatch = false;
-            // Strict Separation Rule: If the candidate MAC is globally unique (permanent hardware),
-            // and the historical device has any globally unique MAC that is different, they CANNOT be merged.
-            // This ensures two distinct physical devices (e.g. two different laptops) are never conflated.
-            // Locally-administered MACs (randomized) are exempt from this rule.
-            if (hist.physicalDevice != null && hist.physicalDevice.identities != null) {
-                for (NetworkIdentity id : hist.physicalDevice.identities) {
-                    if (isDerivedMacMatch(sighting.macAddress, id.macAddress)) {
-                        exactMacMatch = true;
-                        break;
-                    } else if (isGloballyUniqueMac(sighting.macAddress) && isGloballyUniqueMac(id.macAddress)) {
-                        if (!sighting.macAddress.equalsIgnoreCase(id.macAddress)) {
-                            macMismatch = true;
+        if (identity != null && identity.physicalDevice != null) {
+            bestScore = 1.0;
+            bestMatch = identity.physicalDevice;
+            matchedViaExactMac = true;
+        } else
+            for (FingerprintVector hist : allFingerprints) {
+                boolean macMismatch = false;
+                boolean exactMacMatch = false;
+                // Strict Separation Rule: If the candidate MAC is globally unique (permanent
+                // hardware),
+                // and the historical device has any globally unique MAC that is different, they
+                // CANNOT be merged.
+                // This ensures two distinct physical devices (e.g. two different laptops) are never
+                // conflated.
+                // Locally-administered MACs (randomized) are exempt from this rule.
+                if (hist.physicalDevice != null && hist.physicalDevice.identities != null) {
+                    for (NetworkIdentity id : hist.physicalDevice.identities) {
+                        if (isDerivedMacMatch(sighting.macAddress, id.macAddress)) {
+                            exactMacMatch = true;
                             break;
+                        } else if (isGloballyUniqueMac(sighting.macAddress)
+                                && isGloballyUniqueMac(id.macAddress)) {
+                            if (!sighting.macAddress.equalsIgnoreCase(id.macAddress)) {
+                                macMismatch = true;
+                                break;
+                            }
                         }
                     }
                 }
-            }
-            if (macMismatch) {
-                continue; // Enforce separate device profile for different globally-unique MACs
-            }
+                if (macMismatch) {
+                    continue; // Enforce separate device profile for different globally-unique MACs
+                }
 
-            if (exactMacMatch) {
-                bestScore = 1.0;
-                bestMatch = hist.physicalDevice;
-                matchedViaExactMac = true;
-                break;
-            }
+                if (exactMacMatch) {
+                    bestScore = 1.0;
+                    bestMatch = hist.physicalDevice;
+                    matchedViaExactMac = true;
+                    break;
+                }
 
-            SimilarityEngine.SimilarityResult result = similarityEngine.calculateSimilarity(candidate, hist);
-            if (result.score > bestScore) {
-                bestScore = result.score;
-                bestDetails = result.details;
-                bestMatch = hist.physicalDevice;
+                SimilarityEngine.SimilarityResult result =
+                        similarityEngine.calculateSimilarity(candidate, hist);
+                if (result.score > bestScore) {
+                    bestScore = result.score;
+                    bestDetails = result.details;
+                    bestMatch = hist.physicalDevice;
+                }
             }
-        }
-
 
         // 4. Evaluate score thresholds
         if (bestScore >= mergeThreshold && bestMatch != null) {
-            LOG.info("Matching new identity (" + sighting.ipAddress + " / " + sighting.macAddress + 
-                     ") to existing device: " + bestMatch.displayName + " (Confidence: " + Math.round(bestScore*100) + "%)");
-            
-            // Enforce IP Uniqueness: Deactivate current flag on ANY physical device currently claiming this IP
+            LOG.info(
+                    "Matching new identity ("
+                            + sighting.ipAddress
+                            + " / "
+                            + sighting.macAddress
+                            + ") to existing device: "
+                            + bestMatch.displayName
+                            + " (Confidence: "
+                            + Math.round(bestScore * 100)
+                            + "%)");
+
+            // Enforce IP Uniqueness: Deactivate current flag on ANY physical device currently
+            // claiming this IP
             enforceIpUniqueness(sighting.ipAddress, bestMatch.id);
 
             // Auto-merge any existing duplicate PhysicalDevices sharing derived MACs
             mergeDuplicateDevices(bestMatch, sighting.macAddress);
 
             // Deactivate all previous current flags for this device
-            List<NetworkIdentity> oldIdentities = NetworkIdentity.list("physicalDevice.id", bestMatch.id);
+            List<NetworkIdentity> oldIdentities =
+                    NetworkIdentity.list("physicalDevice.id", bestMatch.id);
             for (NetworkIdentity oldId : oldIdentities) {
                 oldId.current = false;
                 oldId.persist();
@@ -241,9 +491,11 @@ public class DeviceIdentityManager {
             bestMatch.status = DeviceStatus.ONLINE;
             bestMatch.lastSeen = sighting.observedAt;
             bestMatch.consecutiveMissedProbes = 0;
-            bestMatch.confidenceScore = (bestMatch.confidenceScore + bestScore) / 2.0; // rolling average
-            
-            FingerprintVector historical = FingerprintVector.find("physicalDevice.id = ?1", bestMatch.id).firstResult();
+            bestMatch.confidenceScore =
+                    (bestMatch.confidenceScore + bestScore) / 2.0; // rolling average
+
+            FingerprintVector historical =
+                    FingerprintVector.find("physicalDevice.id = ?1", bestMatch.id).firstResult();
             if (historical != null) {
                 fingerprintEngine.checkSignatureMutations(candidate, historical, sighting);
                 fingerprintEngine.mergeVectors(candidate, historical);
@@ -268,8 +520,11 @@ public class DeviceIdentityManager {
             } else {
                 correlationEvent.decisionType = "SIMILARITY_MATCH";
                 StringBuilder sb = new StringBuilder();
-                sb.append("Matched existing device '").append(bestMatch.displayName)
-                  .append("' using Similarity Engine (Score: ").append(Math.round(bestScore * 100)).append("%)\n\n");
+                sb.append("Matched existing device '")
+                        .append(bestMatch.displayName)
+                        .append("' using Similarity Engine (Score: ")
+                        .append(Math.round(bestScore * 100))
+                        .append("%)\n\n");
                 sb.append("Calculation Breakdown:\n");
                 for (String detail : bestDetails) {
                     sb.append(detail).append("\n");
@@ -283,22 +538,38 @@ public class DeviceIdentityManager {
             livenessManager.recordActivity(sighting.ipAddress);
 
             if (statusChanged) {
-                eventBroadcaster.fireAsync(new FingerprintEngine.DeviceEvent("STATUS_CHANGE", bestMatch.id.toString(), bestMatch.displayName, "ONLINE", sighting.ipAddress));
+                eventBroadcaster.fireAsync(
+                        new FingerprintEngine.DeviceEvent(
+                                "STATUS_CHANGE",
+                                bestMatch.id.toString(),
+                                bestMatch.displayName,
+                                "ONLINE",
+                                sighting.ipAddress));
             }
         } else {
             GlobalSetting modeSetting = GlobalSetting.findById("APP_MODE");
             String appMode = modeSetting != null ? modeSetting.value : "DISCOVERY";
 
             if ("DETECTION".equals(appMode)) {
-                LOG.warn("IDS DETECTION MODE: Unknown device detected on network! Generating ThreatEvent.");
+                LOG.warn(
+                        "IDS DETECTION MODE: Unknown device detected on network! Generating ThreatEvent.");
                 if (!sightingIsPlaceholder) {
                     enforceIpUniqueness(sighting.ipAddress, null);
                 }
-                String desc = "Rogue Device Detected: Unauthorized access attempt from " + (resolvedHostname != null ? resolvedHostname : "Unknown");
-                ThreatEvent existing = ThreatEvent.find("ipAddress = ?1 and macAddress = ?2 and description = ?3", sighting.ipAddress, sighting.macAddress, desc).firstResult();
+                String desc =
+                        "Rogue Device Detected: Unauthorized access attempt from "
+                                + (resolvedHostname != null ? resolvedHostname : "Unknown");
+                ThreatEvent existing =
+                        ThreatEvent.find(
+                                        "ipAddress = ?1 and macAddress = ?2 and description = ?3",
+                                        sighting.ipAddress,
+                                        sighting.macAddress,
+                                        desc)
+                                .firstResult();
                 if (existing != null) {
                     if (existing.resolved) {
-                        return; // Ignore if user already explicitly resolved this rogue device sighting
+                        return; // Ignore if user already explicitly resolved this rogue device
+                        // sighting
                     }
                     existing.detectedAt = Instant.now();
                     existing.persist();
@@ -318,18 +589,30 @@ public class DeviceIdentityManager {
 
             // No match -> Create new device
             if (bestMatch != null) {
-                LOG.info(String.format("Creating new physical device for sighting (%s / %s). Best match was '%s' but confidence score (%d%%) was below merge threshold (%d%%).",
-                        sighting.ipAddress, sighting.macAddress, bestMatch.displayName, Math.round(bestScore * 100), Math.round(mergeThreshold * 100)));
+                LOG.info(
+                        String.format(
+                                "Creating new physical device for sighting (%s / %s). Best match was '%s' but confidence score (%d%%) was below merge threshold (%d%%).",
+                                sighting.ipAddress,
+                                sighting.macAddress,
+                                bestMatch.displayName,
+                                Math.round(bestScore * 100),
+                                Math.round(mergeThreshold * 100)));
             } else {
-                LOG.info(String.format("Creating new physical device for sighting (%s / %s). No existing devices had any matching fingerprint features.",
-                        sighting.ipAddress, sighting.macAddress));
+                LOG.info(
+                        String.format(
+                                "Creating new physical device for sighting (%s / %s). No existing devices had any matching fingerprint features.",
+                                sighting.ipAddress, sighting.macAddress));
             }
-            
-            // Enforce IP Uniqueness: Deactivate current flag on ANY physical device currently claiming this IP
+
+            // Enforce IP Uniqueness: Deactivate current flag on ANY physical device currently
+            // claiming this IP
             enforceIpUniqueness(sighting.ipAddress, null);
 
             PhysicalDevice newDevice = new PhysicalDevice();
-            newDevice.displayName = resolvedHostname != null ? resolvedHostname : "Discovered Host " + sighting.ipAddress;
+            newDevice.displayName =
+                    resolvedHostname != null
+                            ? resolvedHostname
+                            : "Discovered Host " + sighting.ipAddress;
             newDevice.deviceType = DeviceType.IOT; // Default type
             newDevice.firstSeen = sighting.observedAt;
             newDevice.lastSeen = sighting.observedAt;
@@ -358,7 +641,8 @@ public class DeviceIdentityManager {
             historical.tlsJa4 = candidate.tlsJa4;
             historical.tlsCertSubject = candidate.tlsCertSubject;
             historical.ssdpUsn = candidate.ssdpUsn;
-            historical.hostname = resolvedHostname; // Persist hostname for later hostname-based merging
+            historical.hostname =
+                    resolvedHostname; // Persist hostname for later hostname-based merging
             historical.capturedAt = Instant.now();
             historical.persist();
 
@@ -383,7 +667,13 @@ public class DeviceIdentityManager {
 
             livenessManager.recordActivity(sighting.ipAddress);
 
-            eventBroadcaster.fireAsync(new FingerprintEngine.DeviceEvent("NEW_DEVICE", newDevice.id.toString(), newDevice.displayName, "ONLINE", sighting.ipAddress));
+            eventBroadcaster.fireAsync(
+                    new FingerprintEngine.DeviceEvent(
+                            "NEW_DEVICE",
+                            newDevice.id.toString(),
+                            newDevice.displayName,
+                            "ONLINE",
+                            sighting.ipAddress));
         }
     }
 
@@ -393,13 +683,13 @@ public class DeviceIdentityManager {
         String clean2 = mac2.replace(":", "").replace("-", "").toUpperCase();
         if (clean1.length() != 12 || clean2.length() != 12) return false;
         if (clean1.equals("000000000000") || clean2.equals("000000000000")) return false;
-        
+
         // Exact MAC match
         if (clean1.equals(clean2)) return true;
-        
+
         // Check if remaining 5 octets (NIC-specific bytes) match
         if (!clean1.substring(2).equals(clean2.substring(2))) return false;
-        
+
         // Compare first octets clearing the 0x02 (Locally Administered / VAP) bit
         try {
             int octet1 = Integer.parseInt(clean1.substring(0, 2), 16) & ~0x02;
@@ -416,13 +706,23 @@ public class DeviceIdentityManager {
             if (id.physicalDevice != null && !id.physicalDevice.id.equals(targetDevice.id)) {
                 if (isDerivedMacMatch(macAddress, id.macAddress)) {
                     PhysicalDevice duplicate = id.physicalDevice;
-                    LOG.info("Auto-merging duplicate PhysicalDevice (" + duplicate.id + " / " + duplicate.displayName + ") into target device (" + targetDevice.id + " / " + targetDevice.displayName + ")");
-                    
+                    LOG.info(
+                            "Auto-merging duplicate PhysicalDevice ("
+                                    + duplicate.id
+                                    + " / "
+                                    + duplicate.displayName
+                                    + ") into target device ("
+                                    + targetDevice.id
+                                    + " / "
+                                    + targetDevice.displayName
+                                    + ")");
+
                     id.physicalDevice = targetDevice;
                     id.current = false;
                     id.persist();
 
-                    List<FingerprintVector> fps = FingerprintVector.list("physicalDevice.id", duplicate.id);
+                    List<FingerprintVector> fps =
+                            FingerprintVector.list("physicalDevice.id", duplicate.id);
                     for (FingerprintVector fp : fps) {
                         fp.delete();
                     }
@@ -437,21 +737,19 @@ public class DeviceIdentityManager {
     }
 
     private void enforceIpUniqueness(String ipAddress, java.util.UUID exemptDeviceId) {
-        List<NetworkIdentity> activeIdentitiesOnIp = NetworkIdentity.find("select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.current = true", ipAddress).list();
+        List<NetworkIdentity> activeIdentitiesOnIp =
+                NetworkIdentity.find(
+                                "select n from NetworkIdentity n join fetch n.physicalDevice where n.ipAddress = ?1 and n.current = true order by n.id asc",
+                                ipAddress)
+                        .list();
         for (NetworkIdentity oldId : activeIdentitiesOnIp) {
             if (exemptDeviceId != null && exemptDeviceId.equals(oldId.physicalDevice.id)) {
                 continue;
             }
             oldId.current = false;
             oldId.persist();
-            
-            // Panache will auto-flush before the count query if necessary
 
-            long activeCount = NetworkIdentity.count("physicalDevice.id = ?1 and current = true", oldId.physicalDevice.id);
             // Let DeviceLivenessManager handle offline marking based on actual silence
-            if (activeCount == 0) {
-                // We just let the device remain in its current state until LivenessManager marks it offline
-            }
         }
     }
 
@@ -478,9 +776,15 @@ public class DeviceIdentityManager {
 
     @jakarta.transaction.Transactional(jakarta.transaction.Transactional.TxType.REQUIRES_NEW)
     public void mergeMetadataByMacInTransaction(String macAddress, FingerprintVector candidate) {
-        NetworkIdentity identity = NetworkIdentity.find("select n from NetworkIdentity n join fetch n.physicalDevice where n.macAddress = ?1 and n.current = true", macAddress).firstResult();
+        NetworkIdentity identity =
+                NetworkIdentity.find(
+                                "select n from NetworkIdentity n join fetch n.physicalDevice where n.macAddress = ?1 and n.current = true",
+                                macAddress)
+                        .firstResult();
         if (identity != null && identity.physicalDevice != null) {
-            FingerprintVector historical = FingerprintVector.find("physicalDevice.id = ?1", identity.physicalDevice.id).firstResult();
+            FingerprintVector historical =
+                    FingerprintVector.find("physicalDevice.id = ?1", identity.physicalDevice.id)
+                            .firstResult();
             if (historical != null) {
                 fingerprintEngine.mergeVectors(candidate, historical);
             }
@@ -490,7 +794,8 @@ public class DeviceIdentityManager {
     public void syncNetworkServices(PhysicalDevice device, java.util.List<Integer> openPorts) {
         if (openPorts == null || openPorts.isEmpty()) return;
 
-        java.util.List<NetworkService> existingServices = NetworkService.list("physicalDevice.id", device.id);
+        java.util.List<NetworkService> existingServices =
+                NetworkService.list("physicalDevice.id", device.id);
         java.util.List<Integer> existingPorts = existingServices.stream().map(s -> s.port).toList();
 
         for (Integer port : openPorts) {
@@ -524,18 +829,29 @@ public class DeviceIdentityManager {
                 }
 
                 ns.persist();
-                LOG.info("Auto-created NetworkService for port " + port + " on device " + device.id);
+                LOG.info(
+                        "Auto-created NetworkService for port " + port + " on device " + device.id);
             } else {
-                existingServices.stream().filter(s -> s.port.equals(port)).findFirst().ifPresent(ns -> {
-                    ns.lastSeen = java.time.Instant.now();
-                    ns.persist();
-                });
+                existingServices.stream()
+                        .filter(s -> s.port.equals(port))
+                        .findFirst()
+                        .ifPresent(
+                                ns -> {
+                                    ns.lastSeen = java.time.Instant.now();
+                                    ns.persist();
+                                });
             }
         }
     }
 
     @Inject
-    public DeviceIdentityManager(Event<FingerprintEngine.DeviceEvent> eventBroadcaster, Event<ThreatEvent> threatBroadcaster, SimilarityEngine similarityEngine, DeviceIdentityManager self, FingerprintEngine fingerprintEngine, DeviceLivenessManager livenessManager) {
+    public DeviceIdentityManager(
+            Event<FingerprintEngine.DeviceEvent> eventBroadcaster,
+            Event<ThreatEvent> threatBroadcaster,
+            SimilarityEngine similarityEngine,
+            DeviceIdentityManager self,
+            FingerprintEngine fingerprintEngine,
+            DeviceLivenessManager livenessManager) {
         this.eventBroadcaster = eventBroadcaster;
         this.threatBroadcaster = threatBroadcaster;
         this.similarityEngine = similarityEngine;

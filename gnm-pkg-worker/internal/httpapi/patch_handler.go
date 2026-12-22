@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -173,11 +175,11 @@ func (reg *executionRegistry) streamExecution(
 	defer conn.Close()
 
 	timeoutSec := req.PatchExecSpec.TimeoutSeconds
-	if timeoutSec <= 0 || timeoutSec > 3600 {
+	if timeoutSec <= 0 || timeoutSec > 14400 {
 		timeoutSec = 1800
 	}
 	idleSec := req.PatchExecSpec.IdleTimeoutSeconds
-	if idleSec <= 0 || idleSec > 1800 {
+	if idleSec <= 0 || idleSec > 3600 {
 		idleSec = 300
 	}
 
@@ -205,8 +207,20 @@ func (reg *executionRegistry) streamExecution(
 	flusher, _ := w.(http.Flusher)
 	enc := json.NewEncoder(w)
 
+	var sudoSecret []byte
+	var promptRegex *regexp.Regexp
+	if req.PrivilegeSpec != nil && strings.ToUpper(strings.TrimSpace(req.PrivilegeSpec.ElevationMode)) != "NONE" {
+		sudoSecret = resolveSudoSecret(req.Target.Auth)
+		promptRegex = ResolvePromptRegex(req.PrivilegeSpec)
+	}
+	defer clear(sudoSecret)
+
 	runner := func(ctx context.Context, cmd string, onLine func(stream, line string)) (int, error) {
-		exitCode, streamErr := conn.ExecStreaming(ctx, cmd, env, time.Duration(idleSec)*time.Second, onLine)
+		var secretCopy []byte
+		if len(sudoSecret) > 0 {
+			secretCopy = bytes.Clone(sudoSecret)
+		}
+		exitCode, streamErr := conn.ExecStreamingWithPrompt(ctx, cmd, env, time.Duration(idleSec)*time.Second, secretCopy, promptRegex, onLine)
 		if streamErr != nil {
 			var lostErr *sshclient.ConnectionLostError
 			if errors.As(streamErr, &lostErr) {

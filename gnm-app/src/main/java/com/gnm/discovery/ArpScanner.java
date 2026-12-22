@@ -1,10 +1,10 @@
 package com.gnm.discovery;
 
+import com.gnm.model.GlobalSetting;
+import com.gnm.model.NetworkSighting;
+import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.jboss.logging.Logger;
-
 import java.io.File;
 import java.io.IOException;
 import java.net.Inet4Address;
@@ -18,8 +18,8 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-
-import io.quarkus.narayana.jta.QuarkusTransaction;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
 import org.pcap4j.core.BpfProgram;
 import org.pcap4j.core.PcapHandle;
 import org.pcap4j.core.PcapNetworkInterface;
@@ -33,9 +33,6 @@ import org.pcap4j.packet.namednumber.EtherType;
 import org.pcap4j.util.ByteArrays;
 import org.pcap4j.util.MacAddress;
 
-import com.gnm.model.NetworkSighting;
-import com.gnm.model.GlobalSetting;
-
 @ApplicationScoped
 public class ArpScanner {
 
@@ -46,6 +43,8 @@ public class ArpScanner {
     private final com.gnm.service.SubnetFilter subnetFilter;
 
     private final DiscoveryModuleManager moduleManager;
+
+    private final PassivePacketListener passivePacketListener;
 
     @ConfigProperty(name = "gnm.listen.interface", defaultValue = "eth0")
     private String networkInterfaceProp;
@@ -60,28 +59,57 @@ public class ArpScanner {
         moduleManager.updateStatus(
                 DiscoveryModuleManager.ACTIVE_ARP_ID,
                 com.gnm.discovery.model.DiscoveryModuleStatus.Status.RUNNING,
-                "Executing active ARP scan on " + iface
-        );
+                "Executing active ARP scan on " + iface);
 
         try {
-            Set<String> liveIps = runPcapArpScan(skipIps);
+            Set<String> liveIps =
+                    (passivePacketListener != null && passivePacketListener.isCapturing())
+                            ? runSharedHandleArpScan(skipIps)
+                            : runPcapArpScan(skipIps);
             moduleManager.updateStatus(
                     DiscoveryModuleManager.ACTIVE_ARP_ID,
                     com.gnm.discovery.model.DiscoveryModuleStatus.Status.STOPPED,
-                    "Idle — waiting for scan"
-            );
+                    "Idle — waiting for scan");
             moduleManager.updateLastDiscovered(
                     DiscoveryModuleManager.ACTIVE_ARP_ID,
-                    "Discovered " + liveIps.size() + " live IP addresses"
-            );
+                    "Discovered " + liveIps.size() + " live IP addresses");
             return liveIps;
         } catch (Throwable e) {
-            String errorMsg = "Missing RAW socket privileges (NET_RAW / NET_ADMIN in Docker) or interface " + iface + " is unavailable: " + e.getMessage();
+            String errorMsg =
+                    "Missing RAW socket privileges (NET_RAW / NET_ADMIN in Docker) or interface "
+                            + iface
+                            + " is unavailable: "
+                            + e.getMessage();
             LOG.error("Active ARP scan failed: " + errorMsg);
             moduleManager.updateError(DiscoveryModuleManager.ACTIVE_ARP_ID, errorMsg);
             LOG.info("Falling back to system ARP cache (/proc/net/arp)...");
             return runArpCacheFallback();
         }
+    }
+
+    private Set<String> runSharedHandleArpScan(Set<String> skipIps) throws Exception {
+        String ifaceName = getListenInterface();
+        NetworkInterface netIf = NetworkInterface.getByName(ifaceName);
+        Inet4Address localIp = netIf != null ? getLocalInet4Address(netIf) : null;
+        passivePacketListener.drainRecentArpResponders();
+
+        List<Inet4Address> targetIps = getTargetIps(localIp, skipIps);
+        LOG.infof(
+                "Queueing %d ARP WHO-HAS probes via active PassivePacketListener on %s...",
+                targetIps.size(), ifaceName);
+        for (Inet4Address targetIp : targetIps) {
+            passivePacketListener.enqueueArpProbe(targetIp.getHostAddress());
+        }
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Set<String> responders = passivePacketListener.drainRecentArpResponders();
+        LOG.infof(
+                "Shared PCAP ARP scan completed on %s. Observed %d responding IP(s).",
+                ifaceName, responders.size());
+        return responders;
     }
 
     private Set<String> runPcapArpScan(Set<String> skipIps) throws Exception {
@@ -103,7 +131,8 @@ public class ArpScanner {
 
         NetworkInterface netIf = NetworkInterface.getByName(ifaceName);
         if (netIf == null) {
-            throw new UnsupportedOperationException("Java NetworkInterface " + ifaceName + " unavailable.");
+            throw new UnsupportedOperationException(
+                    "Java NetworkInterface " + ifaceName + " unavailable.");
         }
 
         MacAddress localMac = getLocalMacAddress(netIf);
@@ -112,11 +141,15 @@ public class ArpScanner {
         Set<String> liveIps = new HashSet<>();
 
         // Attempt to open live capture handle - tests NET_RAW / NET_ADMIN capabilities
-        try (PcapHandle handle = nif.openLive(65535, PcapNetworkInterface.PromiscuousMode.PROMISCUOUS, 10)) {
+        try (PcapHandle handle =
+                nif.openLive(65535, PcapNetworkInterface.PromiscuousMode.PROMISCUOUS, 10)) {
             // Set BPF filter to capture ARP replies only
             handle.setFilter("arp and arp[7] == 2", BpfProgram.BpfCompileMode.OPTIMIZE);
 
-            LOG.info("Raw socket privileges confirmed. Broadcasting ARP probes on " + ifaceName + "...");
+            LOG.info(
+                    "Raw socket privileges confirmed. Broadcasting ARP probes on "
+                            + ifaceName
+                            + "...");
 
             List<Inet4Address> targetIps = getTargetIps(localIp, skipIps);
             for (Inet4Address targetIp : targetIps) {
@@ -178,7 +211,8 @@ public class ArpScanner {
     private MacAddress getLocalMacAddress(NetworkInterface netIf) throws Exception {
         byte[] hardwareAddress = netIf.getHardwareAddress();
         if (hardwareAddress == null || hardwareAddress.length != 6) {
-            throw new IllegalArgumentException("Interface does not have a valid 6-byte MAC address");
+            throw new IllegalArgumentException(
+                    "Interface does not have a valid 6-byte MAC address");
         }
         return MacAddress.getByAddress(hardwareAddress);
     }
@@ -207,8 +241,7 @@ public class ArpScanner {
 
             for (String subnet : subnets) {
                 String trimmed = subnet.trim();
-                if (trimmed.isEmpty())
-                    continue;
+                if (trimmed.isEmpty()) continue;
 
                 String[] parts = trimmed.split("/");
                 String baseIpStr = parts[0];
@@ -220,10 +253,11 @@ public class ArpScanner {
                 }
 
                 byte[] bytes = base.getAddress();
-                int ipInt = ((bytes[0] & 0xFF) << 24) |
-                        ((bytes[1] & 0xFF) << 16) |
-                        ((bytes[2] & 0xFF) << 8) |
-                        (bytes[3] & 0xFF);
+                int ipInt =
+                        ((bytes[0] & 0xFF) << 24)
+                                | ((bytes[1] & 0xFF) << 16)
+                                | ((bytes[2] & 0xFF) << 8)
+                                | (bytes[3] & 0xFF);
 
                 int mask = (prefix == 0) ? 0 : 0xFFFFFFFF << (32 - prefix);
                 int networkInt = ipInt & mask;
@@ -233,21 +267,22 @@ public class ArpScanner {
                 int endHost = broadcastInt - 1;
 
                 for (int cur = startHost; cur <= endHost && totalCount < 1024; cur++) {
-                    byte[] ipBytes = new byte[] {
-                            (byte) ((cur >> 24) & 0xFF),
-                            (byte) ((cur >> 16) & 0xFF),
-                            (byte) ((cur >> 8) & 0xFF),
-                            (byte) (cur & 0xFF)
-                    };
+                    byte[] ipBytes =
+                            new byte[] {
+                                (byte) ((cur >> 24) & 0xFF),
+                                (byte) ((cur >> 16) & 0xFF),
+                                (byte) ((cur >> 8) & 0xFF),
+                                (byte) (cur & 0xFF)
+                            };
                     InetAddress addr = InetAddress.getByAddress(ipBytes);
                     if (addr instanceof Inet4Address inet4 && !inet4.equals(localIp)) {
                         String ipStr = inet4.getHostAddress();
                         if (skipIps == null || !skipIps.contains(ipStr)) {
                             targets.add(inet4);
                         }
-                    totalCount++;
+                        totalCount++;
+                    }
                 }
-            }
             }
         } catch (Exception e) {
             LOG.warn("Failed to calculate target IPs for active ARP scan", e);
@@ -268,8 +303,9 @@ public class ArpScanner {
     }
 
     private String getListenInterface() {
-        GlobalSetting setting = QuarkusTransaction.requiringNew()
-                .call(() -> GlobalSetting.findById("gnm.listen.interface"));
+        GlobalSetting setting =
+                QuarkusTransaction.requiringNew()
+                        .call(() -> GlobalSetting.findById("gnm.listen.interface"));
         if (setting != null && setting.value != null && !setting.value.trim().isEmpty()) {
             return setting.value.trim();
         }
@@ -299,7 +335,9 @@ public class ArpScanner {
 
                     // Filter out header placeholders, invalid/incomplete entries (0x0 flags), and
                     // IPs outside gnm.subnet
-                    if (!"00:00:00:00:00:00".equals(mac) && !"0x0".equals(flags) && mac.contains(":")
+                    if (!"00:00:00:00:00:00".equals(mac)
+                            && !"0x0".equals(flags)
+                            && mac.contains(":")
                             && subnetFilter.isIpInSubnet(ip)) {
                         liveIps.add(ip);
                         NetworkSighting sighting = new NetworkSighting();
@@ -321,13 +359,22 @@ public class ArpScanner {
         return liveIps;
     }
 
-    @Inject
     public ArpScanner(
             NetworkSightingQueue sightingQueue,
             DiscoveryModuleManager moduleManager,
             com.gnm.service.SubnetFilter subnetFilter) {
+        this(sightingQueue, moduleManager, subnetFilter, null);
+    }
+
+    @Inject
+    public ArpScanner(
+            NetworkSightingQueue sightingQueue,
+            DiscoveryModuleManager moduleManager,
+            com.gnm.service.SubnetFilter subnetFilter,
+            PassivePacketListener passivePacketListener) {
         this.sightingQueue = sightingQueue;
         this.moduleManager = moduleManager;
         this.subnetFilter = subnetFilter;
+        this.passivePacketListener = passivePacketListener;
     }
 }

@@ -23,9 +23,7 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "os_profile")
 public class OsProfile extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @Column(name = "slug", nullable = false, unique = true, length = 64)
     public String slug;
@@ -83,4 +81,3 @@ public class OsProfile extends PanacheEntityBase {
     @Column(name = "updated_at", nullable = false)
     public Instant updatedAt = Instant.now();
 }
-

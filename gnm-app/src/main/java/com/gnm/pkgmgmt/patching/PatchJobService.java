@@ -27,6 +27,10 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 
+/**
+ * Orchestrates agentless remote package patching jobs via {@code gnm-pkg-worker}, persisting job
+ * state, streaming logs, and triggering post-patch inventory/update refreshes.
+ */
 @ApplicationScoped
 public class PatchJobService {
 
@@ -89,7 +93,8 @@ public class PatchJobService {
         job.osProfile = profile;
         job.triggeredBy = actor != null ? actor : "operator";
         job.mode = mode;
-        job.requestedPackages = requestedPackages != null ? List.copyOf(requestedPackages) : List.of();
+        job.requestedPackages =
+                requestedPackages != null ? List.copyOf(requestedPackages) : List.of();
         job.status = "RUNNING";
         job.currentPhase = "PENDING";
         job.startedAt = Instant.now();
@@ -106,15 +111,17 @@ public class PatchJobService {
         try {
             lockManager.withDeviceLock(
                     deviceId,
-                    Duration.ofMinutes(40),
+                    Duration.ofMinutes(245),
                     () -> {
                         PhysicalDevice device =
                                 QuarkusTransaction.requiringNew()
                                         .call(
                                                 () -> {
-                                                    PhysicalDevice d = PhysicalDevice.findById(deviceId);
+                                                    PhysicalDevice d =
+                                                            PhysicalDevice.findById(deviceId);
                                                     if (d != null) {
-                                                        CredentialResolver.initializeForExecution(d);
+                                                        CredentialResolver.initializeForExecution(
+                                                                d);
                                                     }
                                                     return d;
                                                 });
@@ -128,10 +135,11 @@ public class PatchJobService {
                     });
 
             PatchJob finishedJob =
-                    QuarkusTransaction.requiringNew()
-                            .call(() -> PatchJob.findById(jobId));
-            succeeded = finishedJob != null && ("SUCCEEDED".equalsIgnoreCase(finishedJob.status)
-                    || "SUCCESS".equalsIgnoreCase(finishedJob.status));
+                    QuarkusTransaction.requiringNew().call(() -> PatchJob.findById(jobId));
+            succeeded =
+                    finishedJob != null
+                            && ("SUCCEEDED".equalsIgnoreCase(finishedJob.status)
+                                    || "SUCCESS".equalsIgnoreCase(finishedJob.status));
         } catch (Exception e) {
             log.errorf(e, "Async patch job %s failed", jobId);
         } finally {
@@ -145,7 +153,9 @@ public class PatchJobService {
 
     private void triggerPostPatchRefresh(UUID deviceId, UUID jobId) {
         try {
-            log.infof("Post-patch refresh: scanning package inventory and checking updates for device %s", deviceId);
+            log.infof(
+                    "Post-patch refresh: scanning package inventory and checking updates for device %s",
+                    deviceId);
             appendLog(
                     jobId,
                     "SYSTEM",
@@ -162,7 +172,9 @@ public class PatchJobService {
                     true);
             log.infof("Post-patch refresh completed successfully for device %s", deviceId);
         } catch (Exception e) {
-            log.warnf("Post-patch inventory refresh failed for device %s: %s", deviceId, e.getMessage());
+            log.warnf(
+                    "Post-patch inventory refresh failed for device %s: %s",
+                    deviceId, e.getMessage());
             appendLog(
                     jobId,
                     "SYSTEM",
@@ -172,9 +184,7 @@ public class PatchJobService {
         }
     }
 
-    /**
-     * In-memory execution entry point for deterministic unit testing.
-     */
+    /** In-memory execution entry point for deterministic unit testing. */
     public PatchJob executeJobInMemory(
             PhysicalDevice device,
             String rawMode,
@@ -233,7 +243,9 @@ public class PatchJobService {
                             profile.patchExecSpec,
                             profile.privilegeSpec,
                             profile.lockSpec,
-                            frame -> handleStreamFrame(device, job, frame, inMemoryLogStore, persistToDb));
+                            frame ->
+                                    handleStreamFrame(
+                                            device, job, frame, inMemoryLogStore, persistToDb));
 
             job.credentialId = call.credentialId();
             job.credentialUsername = call.credentialUsername();
@@ -257,9 +269,7 @@ public class PatchJobService {
                     inventoryService.scanDevice(device.id);
                 } catch (Exception scanEx) {
                     log.warnf(
-                            scanEx,
-                            "Post-patch inventory refresh failed for device %s",
-                            device.id);
+                            scanEx, "Post-patch inventory refresh failed for device %s", device.id);
                 }
             } else if ("CONNECTION_LOST".equals(job.status)) {
                 scheduleDelayedRecheck(device.id);
@@ -304,12 +314,7 @@ public class PatchJobService {
                 }
             }
             case "LOG" ->
-                    appendLog(
-                            job.id,
-                            frame.stream(),
-                            frame.line(),
-                            inMemoryLogStore,
-                            persistToDb);
+                    appendLog(job.id, frame.stream(), frame.line(), inMemoryLogStore, persistToDb);
             case "RESULT" -> {
                 job.status = frame.status() != null ? frame.status() : "FAILED";
                 job.exitCode = frame.exitCode();

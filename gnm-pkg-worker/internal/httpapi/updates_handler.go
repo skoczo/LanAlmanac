@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -99,7 +101,7 @@ func handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	timeoutSec := req.UpdateCheckSpec.TimeoutSeconds
-	if timeoutSec <= 0 || timeoutSec > 600 {
+	if timeoutSec <= 0 || timeoutSec > 3600 {
 		timeoutSec = 120
 	}
 	env := req.EnvironmentVars
@@ -117,12 +119,24 @@ func handleUpdatesCheck(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var sudoSecret []byte
+	var promptRegex *regexp.Regexp
+	if req.PrivilegeSpec != nil && strings.ToUpper(strings.TrimSpace(req.PrivilegeSpec.ElevationMode)) != "NONE" {
+		sudoSecret = resolveSudoSecret(req.Target.Auth)
+		promptRegex = ResolvePromptRegex(req.PrivilegeSpec)
+	}
+	defer clear(sudoSecret)
+
 	res, err := updates.RunCheck(
 		r.Context(),
 		func(ctx context.Context, cmd string) (string, string, int, error) {
 			cmdCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
 			defer cancel()
-			execRes, execErr := conn.ExecBuffered(cmdCtx, cmd, env, sshclient.DefaultMaxOutputBytes)
+			var secretCopy []byte
+			if len(sudoSecret) > 0 {
+				secretCopy = bytes.Clone(sudoSecret)
+			}
+			execRes, execErr := conn.ExecBufferedWithPrompt(cmdCtx, cmd, env, sshclient.DefaultMaxOutputBytes, secretCopy, promptRegex)
 			return execRes.Stdout, execRes.Stderr, execRes.ExitCode, execErr
 		},
 		updates.CheckSpec{

@@ -1,49 +1,102 @@
 package auth
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	HeaderTimestamp = "X-GNM-Timestamp"
 	HeaderSignature = "X-GNM-Signature"
-
-	MinSecretBytes = 32
-	MaxClockSkew   = 30 * time.Second
-	MaxBodyBytes   = 2 << 20 // 2 MiB
+	HeaderTimestamp = "X-GNM-Timestamp"
+	HeaderNonce     = "X-GNM-Nonce"
+	HeaderChallenge = "X-GNM-Challenge"
+	HeaderCertProof = "X-GNM-Cert-Proof"
+	MaxClockSkew    = 30 * time.Second
+	MaxAuthBodySize = 2 << 20 // 2 MiB upper bound on control payloads
+	maxSeenNonces   = 10000
 )
 
-type errorBody struct {
+var (
+	ErrMissingSecret = errors.New("gnm-pkg-worker: GNM_PKG_WORKER_AUTH_SECRET must be at least 32 bytes")
+)
+
+type apiErrorBody struct {
 	ErrorCode string `json:"errorCode"`
 	Message   string `json:"message"`
 }
 
-// ComputeSignature computes the lowercase hex HMAC-SHA256 over the canonical request string:
-// METHOD\nPATH\nTIMESTAMP\nHEX_SHA256(BODY).
+// ComputeSignature computes the legacy 5-part lowercase hex HMAC-SHA256.
 func ComputeSignature(secret []byte, method, path, timestamp string, body []byte) string {
-	bodyHash := sha256.Sum256(body)
-	canonical := method + "\n" + path + "\n" + timestamp + "\n" + hex.EncodeToString(bodyHash[:])
+	return ComputeSignatureWithNonce(secret, method, path, timestamp, "", body)
+}
+
+// ComputeSignatureWithNonce computes the lowercase hex HMAC-SHA256 over the canonical request:
+// METHOD + "\n" + PATH + "\n" + TIMESTAMP + "\n" + NONCE + "\n" + LOWERCASE_HEX(SHA256(body))
+func ComputeSignatureWithNonce(secret []byte, method, path, timestamp, nonce string, body []byte) string {
+	bodySum := sha256.Sum256(body)
+	canonical := strings.ToUpper(method) + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + hex.EncodeToString(bodySum[:])
 
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(canonical))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// NewMiddleware returns an HTTP middleware verifying HMAC-SHA256 signatures and replay window.
+// ComputeCertProof proves possession of both the TLS leaf certificate and the shared secret:
+// HMAC-SHA256(secret, lowercase(certSha256Hex) + "\n" + challenge).
+func ComputeCertProof(secret []byte, certSha256Hex, challenge string) string {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(strings.ToLower(strings.TrimSpace(certSha256Hex)) + "\n" + challenge))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+type nonceCache struct {
+	mu      sync.Mutex
+	entries map[string]time.Time
+}
+
+func newNonceCache() *nonceCache {
+	return &nonceCache{entries: make(map[string]time.Time)}
+}
+
+func (c *nonceCache) checkAndStore(nonce string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for k, expiresAt := range c.entries {
+		if !now.Before(expiresAt) {
+			delete(c.entries, k)
+		}
+	}
+	if len(c.entries) >= maxSeenNonces {
+		// Evict arbitrary oldest entries when bounded capacity is reached
+		for k := range c.entries {
+			delete(c.entries, k)
+			if len(c.entries) < maxSeenNonces/2 {
+				break
+			}
+		}
+	}
+	if _, seen := c.entries[nonce]; seen {
+		return false
+	}
+	c.entries[nonce] = now.Add(MaxClockSkew + 5*time.Second)
+	return true
+}
+
+// NewMiddleware validates HMAC-SHA256 signatures, +/-30s timestamps, and single-use X-GNM-Nonce values.
 func NewMiddleware(secret []byte, nowFn func() time.Time) (func(http.Handler) http.Handler, error) {
-	if len(secret) < MinSecretBytes {
-		return nil, fmt.Errorf("auth secret must be at least %d bytes", MinSecretBytes)
+	if len(secret) < 32 {
+		return nil, ErrMissingSecret
 	}
 	if nowFn == nil {
 		nowFn = time.Now
@@ -51,54 +104,58 @@ func NewMiddleware(secret []byte, nowFn func() time.Time) (func(http.Handler) ht
 
 	keyCopy := make([]byte, len(secret))
 	copy(keyCopy, secret)
+	nonces := newNonceCache()
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tsHeader := strings.TrimSpace(r.Header.Get(HeaderTimestamp))
-			sigHeader := strings.TrimSpace(r.Header.Get(HeaderSignature))
-			if tsHeader == "" || sigHeader == "" {
-				writeAuthError(w, http.StatusUnauthorized, "AUTH_FAILED", "Missing authentication headers")
+			sigHeader := strings.TrimSpace(strings.ToLower(r.Header.Get(HeaderSignature)))
+			nonceHeader := strings.TrimSpace(r.Header.Get(HeaderNonce))
+
+			if tsHeader == "" || sigHeader == "" || nonceHeader == "" || len(nonceHeader) > 128 {
+				writeUnauthorized(w, "Missing or malformed authentication headers")
 				return
 			}
 
-			tsUnix, err := strconv.ParseInt(tsHeader, 10, 64)
+			tsSec, err := strconv.ParseInt(tsHeader, 10, 64)
 			if err != nil {
-				writeAuthError(w, http.StatusUnauthorized, "AUTH_FAILED", "Invalid timestamp header")
+				writeUnauthorized(w, "Invalid timestamp header")
 				return
 			}
 
-			now := nowFn()
-			reqTime := time.Unix(tsUnix, 0)
-			diff := now.Sub(reqTime)
-			if diff < 0 {
-				diff = -diff
+			now := nowFn().UTC()
+			reqTime := time.Unix(tsSec, 0).UTC()
+			skew := now.Sub(reqTime)
+			if skew < 0 {
+				skew = -skew
 			}
-			if diff > MaxClockSkew {
-				writeAuthError(w, http.StatusUnauthorized, "AUTH_FAILED", "Request timestamp outside allowed window")
+			if skew > MaxClockSkew {
+				writeUnauthorized(w, "Request timestamp outside allowed clock skew window")
 				return
 			}
 
-			body, err := readBoundedBody(r.Body, MaxBodyBytes)
+			r.Body = http.MaxBytesReader(w, r.Body, MaxAuthBodySize)
+			body, err := io.ReadAll(r.Body)
 			if err != nil {
-				if errors.Is(err, errBodyTooLarge) {
-					writeAuthError(w, http.StatusRequestEntityTooLarge, "INVALID_REQUEST", "Request body exceeds maximum size")
-					return
-				}
-				writeAuthError(w, http.StatusBadRequest, "INVALID_REQUEST", "Failed to read request body")
+				writeUnauthorized(w, "Failed to read request body")
 				return
 			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.Body = io.NopCloser(strings.NewReader(string(body)))
 
-			expectedHex := ComputeSignature(keyCopy, r.Method, r.URL.Path, tsHeader, body)
-			gotBytes, err := hex.DecodeString(strings.ToLower(sigHeader))
+			expectedHex := ComputeSignatureWithNonce(keyCopy, r.Method, r.URL.Path, tsHeader, nonceHeader, body)
+			providedBytes, err := hex.DecodeString(sigHeader)
 			if err != nil {
-				writeAuthError(w, http.StatusUnauthorized, "AUTH_FAILED", "Invalid signature encoding")
+				writeUnauthorized(w, "Invalid signature encoding")
 				return
 			}
 			expectedBytes, _ := hex.DecodeString(expectedHex)
 
-			if !hmac.Equal(gotBytes, expectedBytes) {
-				writeAuthError(w, http.StatusUnauthorized, "AUTH_FAILED", "Invalid request signature")
+			if subtle.ConstantTimeCompare(providedBytes, expectedBytes) != 1 {
+				writeUnauthorized(w, "Signature verification failed")
+				return
+			}
+			if !nonces.checkAndStore(nonceHeader, now) {
+				writeUnauthorized(w, "Nonce already used")
 				return
 			}
 
@@ -107,31 +164,11 @@ func NewMiddleware(secret []byte, nowFn func() time.Time) (func(http.Handler) ht
 	}, nil
 }
 
-var errBodyTooLarge = errors.New("request body too large")
-
-func readBoundedBody(rc io.ReadCloser, maxBytes int64) ([]byte, error) {
-	if rc == nil {
-		return nil, nil
-	}
-	defer rc.Close()
-
-	limited := io.LimitReader(rc, maxBytes+1)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, errBodyTooLarge
-	}
-	return data, nil
-}
-
-func writeAuthError(w http.ResponseWriter, status int, code, msg string) {
+func writeUnauthorized(w http.ResponseWriter, msg string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorBody{
-		ErrorCode: code,
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(apiErrorBody{
+		ErrorCode: "AUTH_FAILED",
 		Message:   msg,
 	})
 }
-

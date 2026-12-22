@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.util.Set;
 
 /**
- * Immutable representation of a short-lived, single-use authentication ticket
- * used for SSE and WebSocket handshakes.
+ * Immutable representation of a short-lived, single-use authentication ticket used for SSE and
+ * WebSocket handshakes.
  */
 public record AuthTicket(
         String token,

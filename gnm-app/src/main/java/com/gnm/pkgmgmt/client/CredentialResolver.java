@@ -21,10 +21,9 @@ public class CredentialResolver {
             String resolutionSource) {}
 
     /**
-     * Resolves an ordered list of at most 2 SSH credential candidates for package management:
-     * 1. {@code PKG_MANAGEMENT} (primary)
-     * 2. {@code PKG_MANAGEMENT_FALLBACK} (fallback)
-     * 3. If neither is present, falls back to {@code NetworkService(SSH).credential}.
+     * Resolves an ordered list of at most 2 SSH credential candidates for package management: 1.
+     * {@code PKG_MANAGEMENT} (primary) 2. {@code PKG_MANAGEMENT_FALLBACK} (fallback) 3. If neither
+     * is present, falls back to {@code NetworkService(SSH).credential}.
      */
     public List<ResolvedCandidate> resolveCandidates(PhysicalDevice device) {
         if (device == null) {
@@ -82,9 +81,7 @@ public class CredentialResolver {
             }
         }
 
-        if (candidates.isEmpty()
-                && sshService != null
-                && isSshCompatible(sshService.credential)) {
+        if (candidates.isEmpty() && sshService != null && isSshCompatible(sshService.credential)) {
             Credential svcCred = sshService.credential;
             candidates.add(
                     new ResolvedCandidate(
@@ -145,4 +142,3 @@ public class CredentialResolver {
         }
     }
 }
-

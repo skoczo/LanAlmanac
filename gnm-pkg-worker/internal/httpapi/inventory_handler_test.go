@@ -74,7 +74,39 @@ func TestInventoryEndpoint_CollectsAndParsesPackagesOverSSH(t *testing.T) {
 		t.Errorf("unexpected package[0]: %+v", resp.Packages[0])
 	}
 
-	t.Run("unsupported_elevation_mode_returns_502", func(t *testing.T) {
+	t.Run("sudo_elevation_mode_with_prompt_regex_succeeds", func(t *testing.T) {
+		reqSudo := signedJSONRequest(http.MethodPost, "/v1/inventory", map[string]any{
+			"executionId": "8f2c1b0a-2222-4222-8222-222222222224",
+			"target": map[string]any{
+				"transport":             "SSH",
+				"host":                  host,
+				"port":                  port,
+				"username":              "lanalmanac",
+				"expectedHostKeySha256": expectedFP,
+				"auth":                  map[string]any{"type": "PASSWORD", "secret": "s3cr3t", "sudoSecret": "s3cr3t"},
+			},
+			"osFacts": map[string]string{"os.id": "debian"},
+			"inventorySpec": map[string]any{
+				"command":           "dpkg-query -W",
+				"requiresPrivilege": true,
+				"parserType":        "DELIMITED",
+				"parserConfig":      map[string]any{},
+				"purlTemplate":      "pkg:deb/debian/{{name}}@{{version}}",
+			},
+			"privilegeSpec": map[string]any{
+				"elevationMode":       "SUDO",
+				"passwordPromptRegex": `(?i)\[sudo\] password:`,
+			},
+		}, fixedNow)
+
+		recSudo := httptest.NewRecorder()
+		handler.ServeHTTP(recSudo, reqSudo)
+		if recSudo.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d (%s)", recSudo.Code, recSudo.Body.String())
+		}
+	})
+
+	t.Run("sudo_password_elevation_mode_succeeds", func(t *testing.T) {
 		reqSudoPwd := signedJSONRequest(http.MethodPost, "/v1/inventory", map[string]any{
 			"executionId": "8f2c1b0a-2222-4222-8222-222222222223",
 			"target": map[string]any{
@@ -83,7 +115,7 @@ func TestInventoryEndpoint_CollectsAndParsesPackagesOverSSH(t *testing.T) {
 				"port":                  port,
 				"username":              "lanalmanac",
 				"expectedHostKeySha256": expectedFP,
-				"auth":                  map[string]any{"type": "PASSWORD", "secret": "s3cr3t"},
+				"auth":                  map[string]any{"type": "PASSWORD", "secret": "s3cr3t", "sudoSecret": "s3cr3t"},
 			},
 			"osFacts": map[string]string{"os.id": "debian"},
 			"inventorySpec": map[string]any{
@@ -100,8 +132,8 @@ func TestInventoryEndpoint_CollectsAndParsesPackagesOverSSH(t *testing.T) {
 
 		recSudoPwd := httptest.NewRecorder()
 		handler.ServeHTTP(recSudoPwd, reqSudoPwd)
-		if recSudoPwd.Code != http.StatusBadGateway {
-			t.Fatalf("expected 502, got %d (%s)", recSudoPwd.Code, recSudoPwd.Body.String())
+		if recSudoPwd.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d (%s)", recSudoPwd.Code, recSudoPwd.Body.String())
 		}
 	})
 }

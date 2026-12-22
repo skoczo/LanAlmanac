@@ -14,16 +14,6 @@ services:
     networks:
       - ne_lab
 
-  redis:
-    image: redis:7-alpine
-    container_name: gnm_redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - gnm_redis_data:/data
-    networks:
-      - ne_lab
-
   pkg_worker:
     build:
       context: ./gnm-pkg-worker
@@ -81,7 +71,6 @@ services:
 
 volumes:
   gnm_pg_data:
-  gnm_redis_data:
 
 networks:
   ne_lab:

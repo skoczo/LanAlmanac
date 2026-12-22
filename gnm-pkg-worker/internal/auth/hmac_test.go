@@ -36,6 +36,43 @@ func TestNewMiddleware_RejectsShortOrEmptySecret(t *testing.T) {
 	}
 }
 
+func TestMiddleware_RejectsReplayWithinWindow(t *testing.T) {
+	fixedNow := time.Unix(1700000000, 0).UTC()
+	mw, err := NewMiddleware([]byte(testSecret), func() time.Time { return fixedNow })
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	payload := []byte(`{"host":"10.0.0.5","port":22}`)
+	ts := strconv.FormatInt(fixedNow.Unix(), 10)
+	nonce := "nonce-unique-123456"
+	sig := ComputeSignatureWithNonce([]byte(testSecret), http.MethodPost, "/v1/probe", ts, nonce, payload)
+
+	send := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/probe", bytes.NewReader(payload))
+		req.Header.Set(HeaderTimestamp, ts)
+		req.Header.Set(HeaderNonce, nonce)
+		req.Header.Set(HeaderSignature, sig)
+		rec := httptest.NewRecorder()
+		mw(next).ServeHTTP(rec, req)
+		return rec
+	}
+
+	first := send()
+	if first.Code != http.StatusOK {
+		t.Fatalf("expected 200 on first use of nonce, got %d (body: %s)", first.Code, first.Body.String())
+	}
+
+	second := send()
+	if second.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on replayed nonce within 30s, got %d", second.Code)
+	}
+}
+
 func TestComputeSignature_DeterministicSharedVector(t *testing.T) {
 	// Shared test vector to be mirrored verbatim in Java PkgWorkerHmacSignerTest (Step 1.2).
 	// Canonical string:
@@ -84,10 +121,12 @@ func TestMiddleware_ValidSignaturePassesAndPreservesBody(t *testing.T) {
 
 	payload := []byte(`{"host":"10.0.0.5","port":22}`)
 	ts := strconv.FormatInt(fixedNow.Unix(), 10)
-	sig := ComputeSignature([]byte(testSecret), http.MethodPost, "/v1/ssh/fingerprint", ts, payload)
+	nonce := "nonce-valid-sig-test"
+	sig := ComputeSignatureWithNonce([]byte(testSecret), http.MethodPost, "/v1/ssh/fingerprint", ts, nonce, payload)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/ssh/fingerprint", bytes.NewReader(payload))
 	req.Header.Set(HeaderTimestamp, ts)
+	req.Header.Set(HeaderNonce, nonce)
 	req.Header.Set(HeaderSignature, sig)
 
 	rec := httptest.NewRecorder()
@@ -116,32 +155,35 @@ func TestMiddleware_RejectsInvalidRequests(t *testing.T) {
 
 	body := []byte(`{"hello":"world"}`)
 	validTs := strconv.FormatInt(fixedNow.Unix(), 10)
-	validSig := ComputeSignature([]byte(testSecret), http.MethodPost, "/v1/probe", validTs, body)
+	validNonce := "nonce-invalid-cases-1"
+	validSig := ComputeSignatureWithNonce([]byte(testSecret), http.MethodPost, "/v1/probe", validTs, validNonce, body)
 
 	expiredTs := strconv.FormatInt(fixedNow.Add(-31*time.Second).Unix(), 10)
-	expiredSig := ComputeSignature([]byte(testSecret), http.MethodPost, "/v1/probe", expiredTs, body)
+	expiredSig := ComputeSignatureWithNonce([]byte(testSecret), http.MethodPost, "/v1/probe", expiredTs, validNonce, body)
 
 	futureTs := strconv.FormatInt(fixedNow.Add(31*time.Second).Unix(), 10)
-	futureSig := ComputeSignature([]byte(testSecret), http.MethodPost, "/v1/probe", futureTs, body)
+	futureSig := ComputeSignatureWithNonce([]byte(testSecret), http.MethodPost, "/v1/probe", futureTs, validNonce, body)
 
 	cases := []struct {
 		name      string
 		method    string
 		path      string
 		timestamp string
+		nonce     string
 		signature string
 		body      []byte
 	}{
 		{name: "missing_headers", method: http.MethodGet, path: "/v1/health"},
-		{name: "missing_signature", method: http.MethodGet, path: "/v1/health", timestamp: validTs},
-		{name: "missing_timestamp", method: http.MethodGet, path: "/v1/health", signature: validSig},
-		{name: "non_numeric_timestamp", method: http.MethodPost, path: "/v1/probe", timestamp: "not-a-ts", signature: validSig, body: body},
-		{name: "expired_timestamp_31s_old", method: http.MethodPost, path: "/v1/probe", timestamp: expiredTs, signature: expiredSig, body: body},
-		{name: "future_timestamp_31s_ahead", method: http.MethodPost, path: "/v1/probe", timestamp: futureTs, signature: futureSig, body: body},
-		{name: "wrong_signature", method: http.MethodPost, path: "/v1/probe", timestamp: validTs, signature: "deadbeef", body: body},
-		{name: "tampered_body", method: http.MethodPost, path: "/v1/probe", timestamp: validTs, signature: validSig, body: []byte(`{"hello":"tampered"}`)},
-		{name: "tampered_path", method: http.MethodPost, path: "/v1/inventory", timestamp: validTs, signature: validSig, body: body},
-		{name: "tampered_method", method: http.MethodGet, path: "/v1/probe", timestamp: validTs, signature: validSig, body: body},
+		{name: "missing_signature", method: http.MethodGet, path: "/v1/health", timestamp: validTs, nonce: validNonce},
+		{name: "missing_timestamp", method: http.MethodGet, path: "/v1/health", nonce: validNonce, signature: validSig},
+		{name: "missing_nonce", method: http.MethodPost, path: "/v1/probe", timestamp: validTs, signature: validSig, body: body},
+		{name: "non_numeric_timestamp", method: http.MethodPost, path: "/v1/probe", timestamp: "not-a-ts", nonce: validNonce, signature: validSig, body: body},
+		{name: "expired_timestamp_31s_old", method: http.MethodPost, path: "/v1/probe", timestamp: expiredTs, nonce: validNonce, signature: expiredSig, body: body},
+		{name: "future_timestamp_31s_ahead", method: http.MethodPost, path: "/v1/probe", timestamp: futureTs, nonce: validNonce, signature: futureSig, body: body},
+		{name: "wrong_signature", method: http.MethodPost, path: "/v1/probe", timestamp: validTs, nonce: validNonce, signature: "deadbeef", body: body},
+		{name: "tampered_body", method: http.MethodPost, path: "/v1/probe", timestamp: validTs, nonce: validNonce, signature: validSig, body: []byte(`{"hello":"tampered"}`)},
+		{name: "tampered_path", method: http.MethodPost, path: "/v1/inventory", timestamp: validTs, nonce: validNonce, signature: validSig, body: body},
+		{name: "tampered_method", method: http.MethodGet, path: "/v1/probe", timestamp: validTs, nonce: validNonce, signature: validSig, body: body},
 	}
 
 	for _, tc := range cases {
@@ -150,6 +192,9 @@ func TestMiddleware_RejectsInvalidRequests(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, bytes.NewReader(tc.body))
 			if tc.timestamp != "" {
 				req.Header.Set(HeaderTimestamp, tc.timestamp)
+			}
+			if tc.nonce != "" {
+				req.Header.Set(HeaderNonce, tc.nonce)
 			}
 			if tc.signature != "" {
 				req.Header.Set(HeaderSignature, tc.signature)

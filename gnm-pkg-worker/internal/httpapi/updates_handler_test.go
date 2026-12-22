@@ -101,7 +101,7 @@ func TestUpdatesCheckEndpoint_SuccessSudoFailureAndElevationMode(t *testing.T) {
 		}
 	})
 
-	t.Run("sudo_password_elevation_mode_returns_unsupported", func(t *testing.T) {
+	t.Run("sudo_password_elevation_mode_succeeds", func(t *testing.T) {
 		req := signedJSONRequest(http.MethodPost, "/v1/updates/check", map[string]any{
 			"executionId": "8f2c1b0a-3333-4333-8333-333333333333",
 			"target": map[string]any{
@@ -110,7 +110,7 @@ func TestUpdatesCheckEndpoint_SuccessSudoFailureAndElevationMode(t *testing.T) {
 				"port":                  port,
 				"username":              "lanalmanac",
 				"expectedHostKeySha256": expectedFP,
-				"auth":                  map[string]any{"type": "PASSWORD", "secret": "s3cr3t"},
+				"auth":                  map[string]any{"type": "PASSWORD", "secret": "s3cr3t", "sudoSecret": "s3cr3t"},
 			},
 			"updateCheckSpec": map[string]any{
 				"refreshCommand":           "apt-get update",
@@ -126,13 +126,22 @@ func TestUpdatesCheckEndpoint_SuccessSudoFailureAndElevationMode(t *testing.T) {
 
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusBadGateway {
-			t.Fatalf("expected 502, got %d (%s)", rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d (%s)", rec.Code, rec.Body.String())
 		}
-		var apiErr ApiError
-		_ = json.Unmarshal(rec.Body.Bytes(), &apiErr)
-		if apiErr.ErrorCode != "UNSUPPORTED_ELEVATION_MODE" {
-			t.Fatalf("errorCode = %q, want UNSUPPORTED_ELEVATION_MODE", apiErr.ErrorCode)
+	})
+
+	t.Run("sudo_mode_ignores_legacy_sudo_n_wrapper_template", func(t *testing.T) {
+		legacyTpl := "sudo -n {{command}}"
+		cmd, errCode := WrapPrivilegeCommand("apt-get update -qq", true, &PrivilegeSpecDto{
+			ElevationMode:   "SUDO",
+			WrapperTemplate: &legacyTpl,
+		})
+		if errCode != "" {
+			t.Fatalf("unexpected errCode: %s", errCode)
+		}
+		if strings.Contains(cmd, "sudo -n") || !strings.Contains(cmd, "sudo -S") {
+			t.Fatalf("expected sudo -S command, got: %s", cmd)
 		}
 	})
 }

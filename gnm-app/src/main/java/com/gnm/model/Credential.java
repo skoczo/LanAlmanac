@@ -14,9 +14,7 @@ import java.util.UUID;
 @Table(name = "credential")
 public class Credential extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "physical_device_id", nullable = false)
@@ -30,9 +28,11 @@ public class Credential extends PanacheEntityBase {
     @Column(name = "credential_type", nullable = false)
     public CredentialType credentialType;
 
+    @JsonIgnore
     @Column(name = "encrypted_payload", nullable = false)
     public byte[] encryptedPayload;
 
+    @JsonIgnore
     @Column(name = "nonce_payload", nullable = false)
     public byte[] noncePayload;
 

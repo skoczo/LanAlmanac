@@ -113,7 +113,10 @@ public class OsProfileResource {
 
         if (OsProfile.find("slug", profile.slug).firstResult() != null) {
             return Response.status(Response.Status.CONFLICT)
-                    .entity(Map.of(KEY_ERROR, "OS profile with slug '" + profile.slug + "' already exists"))
+                    .entity(
+                            Map.of(
+                                    KEY_ERROR,
+                                    "OS profile with slug '" + profile.slug + "' already exists"))
                     .build();
         }
 
@@ -122,7 +125,9 @@ public class OsProfileResource {
         profile.updatedAt = Instant.now();
         profile.persist();
 
-        log.infof("AUDIT: OS profile '%s' (%s) created by %s", profile.slug, profile.id, currentActor());
+        log.infof(
+                "AUDIT: OS profile '%s' (%s) created by %s",
+                profile.slug, profile.id, currentActor());
         return Response.status(Response.Status.CREATED)
                 .entity(OsProfileDto.fromEntity(profile))
                 .build();
@@ -163,14 +168,19 @@ public class OsProfileResource {
         OsProfile existingBySlug = OsProfile.find("slug", profile.slug).firstResult();
         if (existingBySlug != null && !existingBySlug.id.equals(profile.id)) {
             return Response.status(Response.Status.CONFLICT)
-                    .entity(Map.of(KEY_ERROR, "OS profile with slug '" + profile.slug + "' already exists"))
+                    .entity(
+                            Map.of(
+                                    KEY_ERROR,
+                                    "OS profile with slug '" + profile.slug + "' already exists"))
                     .build();
         }
 
         profile.updatedAt = Instant.now();
         profile.persist();
 
-        log.infof("AUDIT: OS profile '%s' (%s) updated by %s", profile.slug, profile.id, currentActor());
+        log.infof(
+                "AUDIT: OS profile '%s' (%s) updated by %s",
+                profile.slug, profile.id, currentActor());
         return Response.ok(OsProfileDto.fromEntity(profile)).build();
     }
 
@@ -239,7 +249,10 @@ public class OsProfileResource {
 
         if (OsProfile.find("slug", clone.slug).firstResult() != null) {
             return Response.status(Response.Status.CONFLICT)
-                    .entity(Map.of(KEY_ERROR, "OS profile with slug '" + clone.slug + "' already exists"))
+                    .entity(
+                            Map.of(
+                                    KEY_ERROR,
+                                    "OS profile with slug '" + clone.slug + "' already exists"))
                     .build();
         }
 
@@ -342,7 +355,8 @@ public class OsProfileResource {
         Map<String, String> osFacts =
                 probeCall.response().osFacts() != null ? probeCall.response().osFacts() : Map.of();
         boolean matched =
-                profileMatcher.findMatch(
+                profileMatcher
+                        .findMatch(
                                 List.of(candidate), osFacts, probeCall.response().verifyResults())
                         .isPresent();
 
@@ -395,4 +409,3 @@ public class OsProfileResource {
         return "unknown";
     }
 }
-

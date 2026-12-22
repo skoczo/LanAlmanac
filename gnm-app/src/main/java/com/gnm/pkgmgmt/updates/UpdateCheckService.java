@@ -47,13 +47,14 @@ public class UpdateCheckService {
         }
         return lockManager.withDeviceLock(
                 deviceId,
-                Duration.ofMinutes(10),
+                Duration.ofMinutes(120),
                 () -> {
                     DeviceUpdateContext ctx =
                             QuarkusTransaction.requiringNew()
                                     .call(
                                             () -> {
-                                                PhysicalDevice device = PhysicalDevice.findById(deviceId);
+                                                PhysicalDevice device =
+                                                        PhysicalDevice.findById(deviceId);
                                                 if (device == null) {
                                                     throw new IllegalArgumentException(
                                                             "Device not found: " + deviceId);
@@ -103,9 +104,7 @@ public class UpdateCheckService {
 
     private record DeviceUpdateContext(PhysicalDevice device, OsProfile profile) {}
 
-    /**
-     * In-memory execution entry point for deterministic unit testing.
-     */
+    /** In-memory execution entry point for deterministic unit testing. */
     public void executeCheckInMemory(
             PhysicalDevice device,
             boolean skipRefresh,
@@ -126,11 +125,7 @@ public class UpdateCheckService {
                                     profile.lockSpec);
 
                     reconcileUpdates(
-                            device,
-                            call.response().updates(),
-                            updateStore,
-                            vulnStore,
-                            false);
+                            device, call.response().updates(), updateStore, vulnStore, false);
                 });
     }
 
@@ -151,9 +146,7 @@ public class UpdateCheckService {
 
         if (incoming != null) {
             for (AvailableUpdate au : incoming) {
-                if (au == null
-                        || au.packageName() == null
-                        || au.candidateVersion() == null) {
+                if (au == null || au.packageName() == null || au.candidateVersion() == null) {
                     continue;
                 }
                 String arch = au.arch() != null ? au.arch() : "";
@@ -230,4 +223,3 @@ public class UpdateCheckService {
         return pkgName + "\0" + (arch != null ? arch : "");
     }
 }
-

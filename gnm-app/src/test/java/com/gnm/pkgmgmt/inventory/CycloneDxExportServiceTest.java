@@ -50,4 +50,3 @@ class CycloneDxExportServiceTest {
                 components.get(0).get("purl"));
     }
 }
-

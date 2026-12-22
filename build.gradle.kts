@@ -7,7 +7,8 @@ plugins {
 
 spotless {
     java {
-        target("**/*.java")
+        target("gnm-app/src/**/*.java")
+        googleJavaFormat("1.24.0").aosp()
         removeUnusedImports()
     }
 }
@@ -16,7 +17,6 @@ allprojects {
     apply(plugin = "eclipse")
     repositories {
         mavenCentral()
-        mavenLocal()
     }
 }
 
@@ -71,6 +71,8 @@ sonar {
             property("sonar.branch.name", resolvedGitBranch)
         }
         property("sonar.sources", "frontend/src")
+        property("sonar.java.binaries", "${rootProject.projectDir}/gnm-app/build/classes/java/main")
+        property("sonar.qualitygate.wait", System.getenv("SONAR_WAIT_QUALITY_GATE") ?: "false")
         property("sonar.coverage.jacoco.xmlReportPaths", "${rootProject.projectDir}/gnm-app/build/jacoco-report/jacoco.xml,${rootProject.projectDir}/gnm-app/build/reports/jacoco/test/jacocoTestReport.xml")
         property("sonar.javascript.lcov.reportPaths", "${rootProject.projectDir}/frontend/coverage/lcov.info")
         property("sonar.scm.disabled", "true")
@@ -82,6 +84,7 @@ sonar {
 project(":gnm-app") {
     sonar {
         properties {
+            property("sonar.java.binaries", "${project.layout.buildDirectory.asFile.get()}/classes/java/main")
             property("sonar.coverage.jacoco.xmlReportPaths", "${project.layout.buildDirectory.asFile.get()}/jacoco-report/jacoco.xml")
             property("sonar.coverage.exclusions", "**/model/**,**/dto/**")
         }

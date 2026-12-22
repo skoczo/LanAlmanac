@@ -36,10 +36,15 @@ class CredentialResolverTest {
         PhysicalDevice device = new PhysicalDevice();
         device.id = UUID.randomUUID();
 
-        Credential webCred = cred("web-admin", CredentialType.PASSWORD, CredentialCategory.WEB_ADMIN);
-        Credential sshSvcCred = cred("ssh-default", CredentialType.SSH_KEY, CredentialCategory.SSH_TERMINAL);
+        Credential webCred =
+                cred("web-admin", CredentialType.PASSWORD, CredentialCategory.WEB_ADMIN);
+        Credential sshSvcCred =
+                cred("ssh-default", CredentialType.SSH_KEY, CredentialCategory.SSH_TERMINAL);
         Credential fallbackCred =
-                cred("pkg-backup", CredentialType.SSH_KEY, CredentialCategory.PKG_MANAGEMENT_FALLBACK);
+                cred(
+                        "pkg-backup",
+                        CredentialType.SSH_KEY,
+                        CredentialCategory.PKG_MANAGEMENT_FALLBACK);
         Credential primaryCred =
                 cred(
                         "pkg-primary",
@@ -90,7 +95,8 @@ class CredentialResolverTest {
         PhysicalDevice device = new PhysicalDevice();
         device.id = UUID.randomUUID();
 
-        Credential apiToken = cred("token", CredentialType.API_TOKEN, CredentialCategory.PKG_MANAGEMENT);
+        Credential apiToken =
+                cred("token", CredentialType.API_TOKEN, CredentialCategory.PKG_MANAGEMENT);
         Credential webPass = cred("admin", CredentialType.PASSWORD, CredentialCategory.WEB_ADMIN);
         device.credentials = List.of(apiToken, webPass);
 
@@ -106,7 +112,8 @@ class CredentialResolverTest {
         device.id = UUID.randomUUID();
         CredentialResolver.initializeForExecution(device);
 
-        Credential c = cred("test-user", CredentialType.PASSWORD, CredentialCategory.PKG_MANAGEMENT);
+        Credential c =
+                cred("test-user", CredentialType.PASSWORD, CredentialCategory.PKG_MANAGEMENT);
         device.credentials = List.of(c);
 
         NetworkService s = new NetworkService();
@@ -116,7 +123,8 @@ class CredentialResolverTest {
 
         CredentialResolver.initializeForExecution(device);
 
-        assertEquals("test-user", CredentialResolver.findSshService(device).orElseThrow().credential.username);
+        assertEquals(
+                "test-user",
+                CredentialResolver.findSshService(device).orElseThrow().credential.username);
     }
 }
-

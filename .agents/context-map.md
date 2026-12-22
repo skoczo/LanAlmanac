@@ -10,8 +10,8 @@ Update this file whenever you move or add an important file.
 | `docs/architecture.md` | 1778 lines | Sections 1-4 describe the original vision, not current code. Search for specific classes. |
 | `docs/progress.md` | ~67 lines | Only high-level phase status. No code details. |
 | `frontend/package-lock.json` | huge | `grep` a specific package only if genuinely needed. |
-| `frontend/src/pages/DeviceDetail.tsx` | ~1700 lines | `search_files` by handler name or UI label. |
-| `gnm-app/src/main/java/com/gnm/service/BackupService.java` | 521 lines | Methods: 22-73 export/import, 348-386 pg_dump/psql, 431-483 crypto. |
+| `frontend/src/pages/DeviceDetail.tsx` | ~1910 lines | `search_files` by handler name or UI label. Pure tab subcomponents live in `components/device/`. |
+| `gnm-app/src/main/java/com/gnm/service/BackupService.java` | 571 lines | Orchestration + pg_dump/psql. Helpers: `BackupArchiveCryptoHelper.java`, `BackupEntityMapper.java`. |
 | `test_execution_*.log`, `gnm.log`, `*.log` | large | Never read in full. `grep` for the specific error. |
 
 ## System Entry Order for New Tasks
@@ -47,7 +47,9 @@ Update this file whenever you move or add an important file.
 | `resource/DiagnosticsResource.java` | `@RolesAllowed("gnm-admin")` (26) | |
 | `resource/BackupResource.java` | `@RolesAllowed("gnm-admin")` (20) | Password in query param (30) — Stage 5.1 |
 | `resource/ThreatResource.java` | none | GET mutates DB (29-57) — Stage 9.5 |
-| `resource/SettingsResource.java` | none | PUT without DTO (31) — Stage 3.2 |
+| `resource/SettingsResource.java` | `@RolesAllowed("gnm-admin")` | Settings CRUD, `/setup-complete`, `/notifications/test`, public `/public/oidc` |
+| `resource/NetworkHealthResource.java` | `@RolesAllowed` | `GET /api/analytics/health` (scope-filtered uptime & flapping detection) |
+| `notify/*` | Pluggable alerts | `NotificationDispatcher`, `WebhookNotificationSink`, `NtfyNotificationSink` |
 | `resource/UserResource.java` | none | Admin creation without role check (82) — Stage 2 |
 | `resource/CredentialResource.java` | none | Stage 2/3 |
 | `resource/ScannerResource.java` | none | Stage 2 |
@@ -71,14 +73,14 @@ Update this file whenever you move or add an important file.
 | `discovery/NetworkSightingQueue.java` | sole entry point into fingerprinting |
 | `fingerprint/FingerprintEngine.java` | queue consumer |
 | `fingerprint/SimilarityEngine.java` | cosine similarity, threshold 0.75 |
-| `fingerprint/probes/Jndi*.java` | JNDI DNS — **to be rewritten**, Stage 5.5 |
+| `fingerprint/probes/*DnsProbe.java` | Direct RFC 1035 UDP PTR lookup (`DirectDnsPtrClient`) — JNDI disabled |
 | `service/SubnetFilter.java` | CIDR validation, pure logic — good candidate for jqwik tests |
 
 ### Config & Infrastructure
 | File | Notes |
 |:---|:---|
 | `src/main/resources/application.properties` | line 35: public path list — Stage 1; lines 8-9, 51: default credentials — Stage 4 |
-| `src/main/resources/db/migration/` | V1-V28 (V24..V28: OS profiles, packages/vulnerabilities, available updates, patch jobs, schedules) |
+| `src/main/resources/db/migration/` | V1-V36 (`V33` audit, `V34` retention/rollup, `V35` access control, `V36` performance indexes) |
 | `build.gradle.kts` | line 77 `ignoreFailures = true` — Stage 7.1 |
 | `../build.gradle.kts` (root) | Sonar `sonar.sources=frontend/src` only — Stage 7.3 |
 | `../.github/workflows/build-and-push.yml` | Builds `lanalmanac` and `lanalmanac-pkg-worker` images (including dev tags on `agentless-package-management`) |
@@ -92,7 +94,7 @@ Update this file whenever you move or add an important file.
 | `pkgmgmt/profile/*` | `OsProfile`, `OsProfileSpecs`, `ProfileValidator`, `OsProfileMatcher`, `OsDiscoveryService` |
 | `pkgmgmt/inventory/*` | `InventoryService`, `CycloneDxExportService`, `InventoryUpdatedEvent` |
 | `pkgmgmt/vulnerability/*` | `VulnerabilityProvider`, `OsvApiVulnerabilityProvider`, `VulnerabilityAssessmentService` |
-| `pkgmgmt/updates/*` | `UpdateCheckService`, `SudoersSnippetGenerator` |
+| `pkgmgmt/updates/*` | `UpdateCheckService` |
 | `pkgmgmt/patching/*` | `PatchJobService`, `PatchJobLogBroker` (SSE replay + delayed 60s re-check on `CONNECTION_LOST`) |
 | `pkgmgmt/schedule/*` | `CronScheduleCalculator`, `PackageManagementScheduler` |
 | `resource/OsProfileResource.java`, `DevicePackageResource.java`, `VulnerabilityResource.java`, `PatchJobResource.java` | REST/SSE endpoints using DTOs and explicit `@RolesAllowed` |
@@ -108,7 +110,8 @@ Update this file whenever you move or add an important file.
 | `components/Layout.tsx` | sidebar, toast from `/ws/events` | Stage 1.4 |
 | `App.tsx` | TanStack routing, auth guard (23) | `isAuthenticated` from token |
 | `pages/Login.tsx` | login form + SSO | |
-| `pages/DeviceDetail.tsx` | large file, device tabs (`packages`, `updates`, `vulnerabilities`, `settings`) | |
+| `pages/DeviceDetail.tsx` | large file, device tabs (`packages`, `updates`, `vulnerabilities`, `settings`) | Pure tabs & shared types in `components/device/*` |
+| `components/device/*` | Extracted tabs | `types.ts`, `DeviceIdentitiesTab.tsx`, `DeviceFingerprintTab.tsx`, `DeviceCorrelationTab.tsx`, `DeviceStatusHistoryTab.tsx` |
 | `pages/UsersTab.tsx`, `pages/Settings.tsx` | check `gnm-admin` on UI side | UI is not access control |
 | `eslint.config.js` | `no-explicit-any` = warn (27) | Stage 8.3 |
 

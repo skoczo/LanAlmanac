@@ -17,9 +17,7 @@ import java.util.UUID;
 @Table(name = "device_package")
 public class DevicePackage extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "physical_device_id", nullable = false)
@@ -52,4 +50,3 @@ public class DevicePackage extends PanacheEntityBase {
     @Column(name = "last_seen_at", nullable = false)
     public Instant lastSeenAt = Instant.now();
 }
-

@@ -74,14 +74,13 @@ class PatchJobServiceTest {
         PhysicalDevice device = buildDeviceWithProfile();
 
         // Command injection tokens -> rejected immediately
-        for (String bad : List.of("; id", "$(whoami)", "--allow-unauthenticated", "pkg1 && reboot")) {
+        for (String bad :
+                List.of("; id", "$(whoami)", "--allow-unauthenticated", "pkg1 && reboot")) {
             assertThrows(
                     IllegalArgumentException.class,
                     () ->
                             PatchJobService.validateRequestedPackages(
-                                    "SELECTED_PACKAGES",
-                                    List.of(bad),
-                                    Set.of("openssl", "curl")));
+                                    "SELECTED_PACKAGES", List.of(bad), Set.of("openssl", "curl")));
         }
 
         // Valid package syntax, but not in device_available_update -> rejected

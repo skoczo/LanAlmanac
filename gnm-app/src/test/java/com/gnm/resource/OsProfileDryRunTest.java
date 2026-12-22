@@ -55,7 +55,8 @@ class OsProfileDryRunTest {
         PhysicalDevice device = new PhysicalDevice();
         device.id = UUID.randomUUID();
 
-        Map<String, String> facts = Map.of("kernel", "Linux", "id", "ubuntu", "version_major", "24");
+        Map<String, String> facts =
+                Map.of("kernel", "Linux", "id", "ubuntu", "version_major", "24");
         when(workerClient.probeDevice(eq(device), any()))
                 .thenReturn(
                         new AuthenticatedCallResult<>(
@@ -73,12 +74,15 @@ class OsProfileDryRunTest {
                         "openssl",
                         "3.0.13-0ubuntu3",
                         "pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3");
-        when(workerClient.collectInventory(
-                        eq(device), any(), eq(facts), any(), any(), eq(50)))
+        when(workerClient.collectInventory(eq(device), any(), eq(facts), any(), any(), eq(50)))
                 .thenReturn(
                         new AuthenticatedCallResult<>(
                                 new InventoryResponse(
-                                        List.of(samplePkg), 312, 2, List.of("malformed line 1"), 45),
+                                        List.of(samplePkg),
+                                        312,
+                                        2,
+                                        List.of("malformed line 1"),
+                                        45),
                                 UUID.randomUUID(),
                                 "pkg-bot",
                                 false,
@@ -144,4 +148,3 @@ class OsProfileDryRunTest {
         verify(workerClient).collectInventory(eq(device), any(), eq(facts), any(), any(), eq(50));
     }
 }
-

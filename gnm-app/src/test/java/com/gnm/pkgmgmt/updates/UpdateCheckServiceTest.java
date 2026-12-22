@@ -33,8 +33,7 @@ class UpdateCheckServiceTest {
         OsDiscoveryService discoveryService = mock(OsDiscoveryService.class);
 
         UpdateCheckService service =
-                new UpdateCheckService(
-                        new DeviceLockManager(), workerClient, discoveryService);
+                new UpdateCheckService(new DeviceLockManager(), workerClient, discoveryService);
 
         OsProfile profile = new OsProfile();
         profile.slug = "debian-apt";
@@ -58,11 +57,7 @@ class UpdateCheckServiceTest {
         List<AvailableUpdate> incoming =
                 List.of(
                         new AvailableUpdate(
-                                "libssl3",
-                                "amd64",
-                                "3.0.11-1~deb12u1",
-                                "3.0.11-1~deb12u2",
-                                true));
+                                "libssl3", "amd64", "3.0.11-1~deb12u1", "3.0.11-1~deb12u2", true));
         when(workerClient.checkUpdates(any(), any(), anyBoolean(), any(), any(), any()))
                 .thenReturn(
                         new AuthenticatedCallResult<>(
@@ -98,8 +93,11 @@ class UpdateCheckServiceTest {
         assertTrue(updateStore.get(0).isSecurityUpdate);
         assertNotNull(device.updatesLastCheckedAt);
 
-        assertTrue(openSslVuln.fixAvailableNow, "libssl3 has an update -> fixAvailableNow must be true");
-        assertFalse(otherVuln.fixAvailableNow, "unpatched-pkg has no update -> fixAvailableNow must be false");
+        assertTrue(
+                openSslVuln.fixAvailableNow,
+                "libssl3 has an update -> fixAvailableNow must be true");
+        assertFalse(
+                otherVuln.fixAvailableNow,
+                "unpatched-pkg has no update -> fixAvailableNow must be false");
     }
 }
-

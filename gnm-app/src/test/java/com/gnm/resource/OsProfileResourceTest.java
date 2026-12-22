@@ -75,9 +75,7 @@ class OsProfileResourceTest {
         entity.isSystem = true;
         entity.detectionRules =
                 new DetectionRules(
-                        "ALL",
-                        List.of(new DetectionCondition("kernel", "EQUALS", "Linux")),
-                        null);
+                        "ALL", List.of(new DetectionCondition("kernel", "EQUALS", "Linux")), null);
         entity.inventorySpec =
                 new InventorySpec(
                         "dpkg-query -W",
@@ -110,8 +108,10 @@ class OsProfileResourceTest {
                         Map.of(),
                         600,
                         120);
-        entity.vulnerabilitySpec = new VulnerabilitySpec(true, "Debian:{{os.version_major}}", "SOURCE_PACKAGE");
-        entity.privilegeSpec = new PrivilegeSpec("SUDO_NOPASSWD", "sudo -n {{command}}", null, List.of());
+        entity.vulnerabilitySpec =
+                new VulnerabilitySpec(true, "Debian:{{os.version_major}}", "SOURCE_PACKAGE");
+        entity.privilegeSpec =
+                new PrivilegeSpec("SUDO_NOPASSWD", "sudo -n {{command}}", null, List.of());
         entity.lockSpec = new LockSpec(List.of(100), "lock", 3, List.of(15));
 
         OsProfileExportDto exported = OsProfileExportDto.fromEntity(entity);
@@ -164,11 +164,9 @@ class OsProfileResourceTest {
     @Test
     void credentialCategoriesParsingAndExclusiveCategoryEnforcement() {
         Set<CredentialCategory> parsed =
-                CredentialResource.parseCategories(
-                        List.of("ssh_terminal", "PKG_MANAGEMENT"));
+                CredentialResource.parseCategories(List.of("ssh_terminal", "PKG_MANAGEMENT"));
         assertEquals(
-                Set.of(CredentialCategory.SSH_TERMINAL, CredentialCategory.PKG_MANAGEMENT),
-                parsed);
+                Set.of(CredentialCategory.SSH_TERMINAL, CredentialCategory.PKG_MANAGEMENT), parsed);
 
         assertThrows(
                 IllegalArgumentException.class,
@@ -201,4 +199,3 @@ class OsProfileResourceTest {
         assertTrue(existing.categories.contains(CredentialCategory.SSH_TERMINAL));
     }
 }
-

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/skoczo/LanAlmanac/gnm-pkg-worker/internal/auth"
@@ -11,9 +12,10 @@ import (
 const ContractVersion = "1.0"
 
 type Config struct {
-	AuthSecret    []byte
-	WorkerVersion string
-	NowFn         func() time.Time
+	AuthSecret       []byte
+	WorkerVersion    string
+	TLSCertSHA256Hex string
+	NowFn            func() time.Time
 }
 
 type ApiError struct {
@@ -41,6 +43,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 
+	certProofSecret := make([]byte, len(cfg.AuthSecret))
+	copy(certProofSecret, cfg.AuthSecret)
+
 	version := cfg.WorkerVersion
 	if version == "" {
 		version = "0.1.0-dev"
@@ -49,6 +54,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	reg := newExecutionRegistry()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
+		if challenge := strings.TrimSpace(r.Header.Get(auth.HeaderChallenge)); challenge != "" && cfg.TLSCertSHA256Hex != "" {
+			w.Header().Set(auth.HeaderCertProof, auth.ComputeCertProof(certProofSecret, cfg.TLSCertSHA256Hex, challenge))
+		}
 		writeJSON(w, http.StatusOK, HealthResponse{
 			Status:              "OK",
 			ContractVersion:     ContractVersion,
@@ -63,7 +71,10 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			},
 			SupportedElevationModes: []string{
 				"NONE",
+				"SUDO",
+				"CUSTOM",
 				"SUDO_NOPASSWD",
+				"SUDO_PASSWORD",
 			},
 		})
 	})

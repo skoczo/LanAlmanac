@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ type PrivilegeSpecDto struct {
 	ElevationMode           string  `json:"elevationMode"`
 	WrapperTemplate         *string `json:"wrapperTemplate,omitempty"`
 	PasswordWrapperTemplate *string `json:"passwordWrapperTemplate,omitempty"`
+	PasswordPromptRegex     *string `json:"passwordPromptRegex,omitempty"`
 }
 
 type InventorySpecDto struct {
@@ -52,8 +54,44 @@ func WrapPrivilegeCommand(cmd string, requiresPrivilege bool, priv *PrivilegeSpe
 	}
 	mode := strings.ToUpper(strings.TrimSpace(priv.ElevationMode))
 	switch mode {
-	case "", "NONE":
+	case "NONE":
 		return cmd, ""
+	case "", "SUDO":
+		// Built-in automatic sudo with deterministic prompt and stdin password piping
+		tpl := "sudo -S -p '[sudo] password: ' {{command}}"
+		if priv.PasswordWrapperTemplate != nil && strings.TrimSpace(*priv.PasswordWrapperTemplate) != "" {
+			tpl = strings.TrimSpace(*priv.PasswordWrapperTemplate)
+		} else if priv.WrapperTemplate != nil && strings.TrimSpace(*priv.WrapperTemplate) != "" {
+			candidate := strings.TrimSpace(*priv.WrapperTemplate)
+			// Ignore legacy non-interactive 'sudo -n' wrapper templates when elevationMode is SUDO
+			if !strings.Contains(candidate, "sudo -n") {
+				tpl = candidate
+			}
+		}
+		if strings.Contains(tpl, "{{command}}") {
+			return strings.ReplaceAll(tpl, "{{command}}", cmd), ""
+		}
+		return tpl + " " + cmd, ""
+	case "CUSTOM":
+		tpl := "{{command}}"
+		if priv.WrapperTemplate != nil && strings.TrimSpace(*priv.WrapperTemplate) != "" {
+			tpl = strings.TrimSpace(*priv.WrapperTemplate)
+		}
+		if strings.Contains(tpl, "{{command}}") {
+			return strings.ReplaceAll(tpl, "{{command}}", cmd), ""
+		}
+		return tpl + " " + cmd, ""
+	case "SUDO_PASSWORD":
+		tpl := "sudo -S -p '[sudo] password: ' {{command}}"
+		if priv.PasswordWrapperTemplate != nil && strings.TrimSpace(*priv.PasswordWrapperTemplate) != "" {
+			tpl = strings.TrimSpace(*priv.PasswordWrapperTemplate)
+		} else if priv.WrapperTemplate != nil && strings.TrimSpace(*priv.WrapperTemplate) != "" {
+			tpl = strings.TrimSpace(*priv.WrapperTemplate)
+		}
+		if strings.Contains(tpl, "{{command}}") {
+			return strings.ReplaceAll(tpl, "{{command}}", cmd), ""
+		}
+		return tpl + " " + cmd, ""
 	case "SUDO_NOPASSWD":
 		tpl := "sudo -n {{command}}"
 		if priv.WrapperTemplate != nil && strings.TrimSpace(*priv.WrapperTemplate) != "" {
@@ -63,11 +101,26 @@ func WrapPrivilegeCommand(cmd string, requiresPrivilege bool, priv *PrivilegeSpe
 			return strings.ReplaceAll(tpl, "{{command}}", cmd), ""
 		}
 		return tpl + " " + cmd, ""
-	case "SUDO_PASSWORD":
-		return "", "UNSUPPORTED_ELEVATION_MODE"
 	default:
 		return "", "INVALID_REQUEST"
 	}
+}
+
+// ResolvePromptRegex returns the compiled password prompt regex from PrivilegeSpec.
+func ResolvePromptRegex(priv *PrivilegeSpecDto) *regexp.Regexp {
+	if priv == nil {
+		return nil
+	}
+	if priv.PasswordPromptRegex != nil && strings.TrimSpace(*priv.PasswordPromptRegex) != "" {
+		if re, err := regexp.Compile(*priv.PasswordPromptRegex); err == nil {
+			return re
+		}
+	}
+	mode := strings.ToUpper(strings.TrimSpace(priv.ElevationMode))
+	if mode == "" || mode == "SUDO" || mode == "SUDO_PASSWORD" {
+		return regexp.MustCompile(`(?i)(\[sudo\] password:?|password.*:)`)
+	}
+	return nil
 }
 
 func isSudoPermissionError(stderr string) bool {
@@ -76,6 +129,16 @@ func isSudoPermissionError(stderr string) bool {
 		strings.Contains(lower, "sudo: a terminal is required") ||
 		strings.Contains(lower, "is not in the sudoers file") ||
 		strings.Contains(lower, "not allowed to execute")
+}
+
+func resolveSudoSecret(auth AuthConfigDto) []byte {
+	if auth.SudoSecret != nil && strings.TrimSpace(*auth.SudoSecret) != "" {
+		return []byte(*auth.SudoSecret)
+	}
+	if strings.ToUpper(strings.TrimSpace(auth.Type)) == "PASSWORD" && strings.TrimSpace(auth.Secret) != "" {
+		return []byte(auth.Secret)
+	}
+	return nil
 }
 
 func handleInventory(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +176,7 @@ func handleInventory(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 
 	timeoutSec := req.InventorySpec.TimeoutSeconds
-	if timeoutSec <= 0 || timeoutSec > 300 {
+	if timeoutSec <= 0 || timeoutSec > 1800 {
 		timeoutSec = 60
 	}
 	cmdCtx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSec)*time.Second)
@@ -124,7 +187,14 @@ func handleInventory(w http.ResponseWriter, r *http.Request) {
 		env = map[string]string{"LC_ALL": "C", "LANG": "C"}
 	}
 
-	execRes, err := conn.ExecBuffered(cmdCtx, effectiveCmd, env, sshclient.DefaultMaxOutputBytes)
+	var sudoSecret []byte
+	var promptRegex *regexp.Regexp
+	if req.PrivilegeSpec != nil && strings.ToUpper(strings.TrimSpace(req.PrivilegeSpec.ElevationMode)) != "NONE" {
+		sudoSecret = resolveSudoSecret(req.Target.Auth)
+		promptRegex = ResolvePromptRegex(req.PrivilegeSpec)
+	}
+
+	execRes, err := conn.ExecBufferedWithPrompt(cmdCtx, effectiveCmd, env, sshclient.DefaultMaxOutputBytes, sudoSecret, promptRegex)
 	if err != nil {
 		writeMappedSshError(w, err)
 		return

@@ -20,9 +20,8 @@ public class DeviceLockManager {
             throw new IllegalArgumentException("deviceId is required");
         }
         Instant now = Instant.now();
-        Duration effectiveTtl = (ttl == null || ttl.isNegative() || ttl.isZero())
-                ? Duration.ofMinutes(15)
-                : ttl;
+        Duration effectiveTtl =
+                (ttl == null || ttl.isNegative() || ttl.isZero()) ? Duration.ofMinutes(15) : ttl;
         LockToken candidate = new LockToken(deviceId, UUID.randomUUID(), now.plus(effectiveTtl));
 
         LockToken existing =
@@ -91,4 +90,3 @@ public class DeviceLockManager {
                 });
     }
 }
-

@@ -86,4 +86,3 @@ class PatchJobResourceTest {
         assertEquals(401, ex2.getResponse().getStatus());
     }
 }
-

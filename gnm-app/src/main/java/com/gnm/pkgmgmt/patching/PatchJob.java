@@ -16,6 +16,10 @@ import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+/**
+ * JPA entity representing a remote package upgrade or patching execution on a {@link
+ * PhysicalDevice}.
+ */
 @Entity
 @Table(name = "patch_job")
 public class PatchJob extends PanacheEntityBase {
@@ -78,4 +82,3 @@ public class PatchJob extends PanacheEntityBase {
     @Column(name = "created_at", nullable = false)
     public Instant createdAt = Instant.now();
 }
-

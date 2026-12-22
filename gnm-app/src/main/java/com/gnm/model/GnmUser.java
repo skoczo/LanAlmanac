@@ -9,8 +9,7 @@ import java.util.UUID;
 @Table(name = "gnm_user")
 public class GnmUser extends PanacheEntityBase {
 
-    @Id
-    public UUID id;
+    @Id public UUID id;
 
     @Column(unique = true, nullable = false)
     public String username;
@@ -29,6 +28,9 @@ public class GnmUser extends PanacheEntityBase {
 
     @Column(nullable = false)
     public boolean enabled = true;
+
+    @Column(name = "token_version", nullable = false)
+    public long tokenVersion = 0L;
 
     @Column(name = "created_at", nullable = false)
     public Instant createdAt;
