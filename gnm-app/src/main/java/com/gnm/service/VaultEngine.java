@@ -66,8 +66,10 @@ public class VaultEngine {
     @Inject Clock clock;
     @Inject AuditService auditService;
 
-    private volatile Path vaultPathOverride;
-    private volatile Clock clockOverride;
+    private final java.util.concurrent.atomic.AtomicReference<Path> vaultPathOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<Clock> clockOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
     private volatile Long autoLockMinutesOverride;
 
     @PostConstruct
@@ -152,11 +154,11 @@ public class VaultEngine {
     }
 
     public void setVaultPathForTest(Path vaultPath) {
-        this.vaultPathOverride = vaultPath;
+        this.vaultPathOverride.set(vaultPath);
     }
 
     void setClockForTest(Clock testClock) {
-        this.clockOverride = testClock;
+        this.clockOverride.set(testClock);
     }
 
     void setAutoLockMinutesForTest(long minutes) {
@@ -174,8 +176,8 @@ public class VaultEngine {
 
     public void resetForTest() {
         lockVault();
-        this.vaultPathOverride = null;
-        this.clockOverride = null;
+        this.vaultPathOverride.set(null);
+        this.clockOverride.set(null);
         this.autoLockMinutesOverride = null;
     }
 
@@ -184,14 +186,16 @@ public class VaultEngine {
     }
 
     private Clock effectiveClock() {
-        if (clockOverride != null) {
-            return clockOverride;
+        Clock override = clockOverride.get();
+        if (override != null) {
+            return override;
         }
         return clock != null ? clock : Clock.systemUTC();
     }
 
     private Path vaultFilePath() {
-        return vaultPathOverride != null ? vaultPathOverride : Path.of(DEFAULT_VAULT_FILE_PATH);
+        Path override = vaultPathOverride.get();
+        return override != null ? override : Path.of(DEFAULT_VAULT_FILE_PATH);
     }
 
     public boolean isInitialized() {

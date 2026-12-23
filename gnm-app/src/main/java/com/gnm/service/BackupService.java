@@ -129,9 +129,12 @@ public class BackupService {
         }
     }
 
-    private volatile PgToolRunner toolRunnerOverride;
-    private volatile com.gnm.ports.ApplicationRestarter restarterOverride;
-    private volatile java.nio.file.Path keysDirOverride;
+    private final java.util.concurrent.atomic.AtomicReference<PgToolRunner> toolRunnerOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<com.gnm.ports.ApplicationRestarter>
+            restarterOverride = new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<java.nio.file.Path> keysDirOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     @jakarta.inject.Inject com.gnm.ports.ApplicationRestarter applicationRestarter;
     @jakarta.inject.Inject com.gnm.ports.ProcessRunner processRunner;
@@ -139,25 +142,26 @@ public class BackupService {
     @jakarta.inject.Inject com.gnm.audit.AuditService auditService;
 
     public void setToolRunnerForTest(PgToolRunner runner) {
-        this.toolRunnerOverride = runner;
+        this.toolRunnerOverride.set(runner);
     }
 
     public void resetToolRunnerForTest() {
-        this.toolRunnerOverride = null;
-        this.restarterOverride = null;
-        this.keysDirOverride = null;
+        this.toolRunnerOverride.set(null);
+        this.restarterOverride.set(null);
+        this.keysDirOverride.set(null);
     }
 
     void setRestarterForTest(com.gnm.ports.ApplicationRestarter restarter) {
-        this.restarterOverride = restarter;
+        this.restarterOverride.set(restarter);
     }
 
     void setKeysDirForTest(java.nio.file.Path keysDir) {
-        this.keysDirOverride = keysDir;
+        this.keysDirOverride.set(keysDir);
     }
 
     private java.nio.file.Path resolveKeysDir() {
-        return keysDirOverride != null ? keysDirOverride : java.nio.file.Paths.get(KEYS_DIR);
+        java.nio.file.Path override = keysDirOverride.get();
+        return override != null ? override : java.nio.file.Paths.get(KEYS_DIR);
     }
 
     void encryptFileForTest(
@@ -331,7 +335,7 @@ public class BackupService {
                 auditService.recordFromHttp(
                         null, "BACKUP_RESTORE", "BACKUP", "full", "SUCCESS", null, null, null);
             }
-            com.gnm.ports.ApplicationRestarter restarter = restarterOverride;
+            com.gnm.ports.ApplicationRestarter restarter = restarterOverride.get();
             if (restarter != null) {
                 restarter.requestRestart();
             } else if (applicationRestarter != null) {
@@ -447,7 +451,7 @@ public class BackupService {
             env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
             env.put("PGPASSFILE", pgPassFile.toAbsolutePath().toString());
 
-            PgToolRunner runner = toolRunnerOverride;
+            PgToolRunner runner = toolRunnerOverride.get();
             if (runner != null) {
                 return runner.run(cmd, env, pgPassContent, backupTimeoutSeconds);
             }

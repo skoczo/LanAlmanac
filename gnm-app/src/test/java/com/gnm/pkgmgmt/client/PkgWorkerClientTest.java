@@ -383,4 +383,185 @@ class PkgWorkerClientTest {
                                 new java.security.cert.X509Certificate[0], "ECDHE_ECDSA"));
         assertEquals(0, tm.getAcceptedIssuers().length);
     }
+
+    @Test
+    void executesInventoryUpdateCheckNdjsonPatchStreamCancelHealthAndFingerprintEndpoints() {
+        VaultEngine vault = mock(VaultEngine.class);
+        when(vault.isUnsealed()).thenReturn(true);
+        when(vault.decrypt(any(), any()))
+                .thenAnswer(inv -> "ssh-private-key".getBytes(StandardCharsets.UTF_8));
+
+        mockServer.createContext(
+                "/v1/health",
+                ex -> {
+                    byte[] b =
+                            "{\"status\":\"OK\",\"contractVersion\":\"1.0\",\"workerVersion\":\"1.0\",\"implementation\":\"go\",\"supportedTransports\":[\"SSH\"]}"
+                                    .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+        mockServer.createContext(
+                "/v1/ssh/fingerprint",
+                ex -> {
+                    byte[] b =
+                            ("{\"host\":\"10.0.0.15\",\"port\":22,\"keyType\":\"ssh-ed25519\",\"fingerprintSha256\":\""
+                                            + TRUSTED_FP
+                                            + "\"}")
+                                    .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+        mockServer.createContext(
+                "/v1/inventory",
+                ex -> {
+                    byte[] b =
+                            "{\"packages\":[],\"totalCount\":0,\"durationMs\":12}"
+                                    .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+        mockServer.createContext(
+                "/v1/updates/check",
+                ex -> {
+                    byte[] b =
+                            "{\"updates\":[],\"rebootRequired\":false,\"durationMs\":25}"
+                                    .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+        mockServer.createContext(
+                "/v1/patch/execute",
+                ex -> {
+                    byte[] b =
+                            ("{\"type\":\"STDOUT\",\"line\":\"upgrading...\",\"exitCode\":null,\"rebootRequired\":null}\n\n"
+                                            + "{\"type\":\"EXIT\",\"line\":null,\"exitCode\":0,\"rebootRequired\":false}\n")
+                                    .getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/x-ndjson");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+        mockServer.createContext(
+                "/v1/executions/",
+                ex -> {
+                    byte[] b = "{\"cancelled\":true}".getBytes(StandardCharsets.UTF_8);
+                    ex.getResponseHeaders().set("Content-Type", "application/json");
+                    ex.sendResponseHeaders(200, b.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(b);
+                    }
+                });
+
+        PkgWorkerClient client =
+                new PkgWorkerClient(
+                        vault,
+                        new CredentialResolver(),
+                        new ObjectMapper(),
+                        baseUrl,
+                        SECRET,
+                        (device, actualFp) -> {});
+        client.setMaxConcurrentCallsForTest(4);
+        assertEquals(4, client.getMaxConcurrentCalls());
+
+        assertEquals("OK", client.getHealth().status());
+        assertEquals("OK", client.getHealthWithBaseUrlForTest(baseUrl + "/").status());
+        client.resetResilienceStateForTest();
+        assertEquals(TRUSTED_FP, client.fetchSshFingerprint("10.0.0.15", 22).fingerprintSha256());
+
+        PhysicalDevice dev = buildDevice(true);
+        var inv =
+                client.collectInventory(
+                        dev,
+                        Map.of(),
+                        Map.of("os.id", "debian"),
+                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.InventorySpec(
+                                "dpkg-query", "TAB_DELIMITED", null, List.of(), 30),
+                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec(
+                                "NONE", null, null),
+                        null);
+        assertEquals(0, inv.response().totalCount());
+
+        var upd =
+                client.checkUpdates(
+                        dev,
+                        Map.of(),
+                        true,
+                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.UpdateCheckSpec(
+                                "apt-get update",
+                                "apt-get -s upgrade",
+                                "REGEX_MULTILINE",
+                                ".*",
+                                List.of(),
+                                "test -f /var/run/reboot-required",
+                                30),
+                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec(
+                                "NONE", null, null),
+                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.LockSpec(null, 1, 1));
+        assertEquals(0, upd.response().updates().size());
+
+        List<String> frameTypes = new java.util.ArrayList<>();
+        client.executePatchStreaming(
+                UUID.randomUUID(),
+                dev,
+                Map.of(),
+                "FULL_UPGRADE",
+                List.of(),
+                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PatchExecSpec(
+                        "apt-get upgrade -y",
+                        "apt-get install -y",
+                        null,
+                        null,
+                        "test -f /var/run/reboot-required",
+                        60,
+                        30),
+                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec("NONE", null, null),
+                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.LockSpec(null, 1, 1),
+                frame -> frameTypes.add(frame.type()));
+        assertEquals(List.of("STDOUT", "EXIT"), frameTypes);
+
+        assertTrue(client.cancelExecution(UUID.randomUUID()).cancelled());
+
+        // Validation guards
+        PhysicalDevice noCredDev = buildDevice(true);
+        noCredDev.credentials = List.of();
+        assertEquals(
+                "MISSING_CREDENTIAL",
+                assertThrows(
+                                PkgWorkerException.class,
+                                () -> client.probeDevice(noCredDev, Map.of()))
+                        .errorCode());
+
+        PhysicalDevice noSshDev = buildDevice(true);
+        noSshDev.services = Set.of();
+        assertEquals(
+                "SSH_SERVICE_MISSING",
+                assertThrows(PkgWorkerException.class, () -> client.probeDevice(noSshDev, Map.of()))
+                        .errorCode());
+
+        PhysicalDevice noIpDev = buildDevice(true);
+        noIpDev.identities = Set.of();
+        assertEquals(
+                "DEVICE_NO_IP",
+                assertThrows(PkgWorkerException.class, () -> client.probeDevice(noIpDev, Map.of()))
+                        .errorCode());
+
+        when(vault.isUnsealed()).thenReturn(false);
+        assertEquals(
+                "VAULT_SEALED",
+                assertThrows(PkgWorkerException.class, () -> client.probeDevice(dev, Map.of()))
+                        .errorCode());
+    }
 }

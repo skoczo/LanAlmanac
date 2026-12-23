@@ -84,7 +84,8 @@ public class PkgWorkerClient {
             new java.util.concurrent.atomic.AtomicReference<>();
     private volatile String verifiedPeerCertSha256;
     private volatile int maxConcurrentCalls;
-    private volatile Semaphore concurrencySemaphore;
+    private final java.util.concurrent.atomic.AtomicReference<Semaphore> concurrencySemaphore =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     @Inject jakarta.enterprise.inject.Instance<com.gnm.metrics.GnmMetrics> metricsInstance;
 
@@ -201,7 +202,7 @@ public class PkgWorkerClient {
         this.tlsMode = tlsMode == null || tlsMode.isBlank() ? "pin" : tlsMode.trim().toLowerCase();
         int effectiveMax = Math.max(1, maxConcurrentCalls);
         this.maxConcurrentCalls = effectiveMax;
-        this.concurrencySemaphore = new Semaphore(effectiveMax, true);
+        this.concurrencySemaphore.set(new Semaphore(effectiveMax, true));
         this.httpClient = buildHttpClient(this.baseUrl, this.tlsMode, this.observedPeerCertSha256);
     }
 
@@ -357,7 +358,7 @@ public class PkgWorkerClient {
     public void setMaxConcurrentCallsForTest(int maxConcurrentCalls) {
         int effectiveMax = Math.max(1, maxConcurrentCalls);
         this.maxConcurrentCalls = effectiveMax;
-        this.concurrencySemaphore = new Semaphore(effectiveMax, true);
+        this.concurrencySemaphore.set(new Semaphore(effectiveMax, true));
     }
 
     public int getMaxConcurrentCalls() {
@@ -519,7 +520,7 @@ public class PkgWorkerClient {
                     400);
         }
 
-        Semaphore sem = this.concurrencySemaphore;
+        Semaphore sem = this.concurrencySemaphore.get();
         if (sem != null) {
             try {
                 sem.acquire();

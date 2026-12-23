@@ -128,7 +128,7 @@ public class AccessControlResource {
         auditService.recordSuccess(
                 "ACCESS_GROUP_CREATE",
                 "GROUP",
-                group.id.toString(),
+                String.valueOf(group.id),
                 Map.of("name", group.name),
                 httpRequest);
 

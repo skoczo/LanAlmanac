@@ -67,8 +67,7 @@ public class StartupSecurityValidator {
                     || FORBIDDEN_DB_PASSWORDS.contains(datasourcePassword)) {
                 errors.add("quarkus.datasource.password must be set to a strong non-default value");
             }
-            if (adminPassword != null
-                    && adminPassword.isPresent()
+            if (adminPassword.isPresent()
                     && !adminPassword.get().isBlank()
                     && FORBIDDEN_ADMIN_PASSWORDS.contains(
                             adminPassword.get().trim().toLowerCase())) {

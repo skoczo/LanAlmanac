@@ -26,8 +26,10 @@ public class PassivePacketListener {
             new java.util.concurrent.locks.ReentrantLock();
 
     private volatile String localMacAddress;
-    private volatile org.pcap4j.util.MacAddress localPcapMac;
-    private volatile java.net.Inet4Address localPcapIpv4;
+    private final java.util.concurrent.atomic.AtomicReference<org.pcap4j.util.MacAddress>
+            localPcapMac = new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<java.net.Inet4Address> localPcapIpv4 =
+            new java.util.concurrent.atomic.AtomicReference<>();
     private final java.util.Set<String> localIpAddresses =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -119,8 +121,8 @@ public class PassivePacketListener {
             return true;
         }
         if (!isCapturing()
-                || localPcapMac == null
-                || localPcapIpv4 == null
+                || localPcapMac.get() == null
+                || localPcapIpv4.get() == null
                 || !subnetFilter.isIpInSubnet(ip)) {
             return false;
         }
@@ -142,8 +144,8 @@ public class PassivePacketListener {
             return true;
         }
         if (!isCapturing()
-                || localPcapMac == null
-                || localPcapIpv4 == null
+                || localPcapMac.get() == null
+                || localPcapIpv4.get() == null
                 || !subnetFilter.isIpInSubnet(ip)) {
             return false;
         }
@@ -184,15 +186,15 @@ public class PassivePacketListener {
 
         localIpAddresses.clear();
         localMacAddress = null;
-        localPcapMac = null;
-        localPcapIpv4 = null;
+        localPcapMac.set(null);
+        localPcapIpv4.set(null);
         try {
             java.net.NetworkInterface netIf = java.net.NetworkInterface.getByName(networkInterface);
             if (netIf != null) {
                 byte[] mac = netIf.getHardwareAddress();
                 if (mac != null) {
                     if (mac.length == 6) {
-                        localPcapMac = org.pcap4j.util.MacAddress.getByAddress(mac);
+                        localPcapMac.set(org.pcap4j.util.MacAddress.getByAddress(mac));
                     }
                     StringBuilder sb = new StringBuilder();
                     for (int i = 0; i < mac.length; i++) {
@@ -207,10 +209,10 @@ public class PassivePacketListener {
                 java.util.Enumeration<java.net.InetAddress> addrs = netIf.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     java.net.InetAddress inetAddr = addrs.nextElement();
-                    if (localPcapIpv4 == null
+                    if (localPcapIpv4.get() == null
                             && inetAddr instanceof java.net.Inet4Address ipv4
                             && !ipv4.isLoopbackAddress()) {
-                        localPcapIpv4 = ipv4;
+                        localPcapIpv4.set(ipv4);
                     }
                     String ip = inetAddr.getHostAddress();
                     int percent = ip.indexOf('%');
@@ -311,8 +313,8 @@ public class PassivePacketListener {
     }
 
     private void drainPendingArpProbes(PcapHandle activeHandle) {
-        org.pcap4j.util.MacAddress srcMac = localPcapMac;
-        java.net.Inet4Address srcIp = localPcapIpv4;
+        org.pcap4j.util.MacAddress srcMac = localPcapMac.get();
+        java.net.Inet4Address srcIp = localPcapIpv4.get();
         if (activeHandle == null || !activeHandle.isOpen() || srcMac == null || srcIp == null) {
             return;
         }

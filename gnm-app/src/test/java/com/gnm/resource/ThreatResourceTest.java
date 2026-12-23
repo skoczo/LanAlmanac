@@ -4,17 +4,19 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.gnm.AbstractE2ETest;
+import com.gnm.model.FingerprintVector;
+import com.gnm.model.NetworkService;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.ThreatEvent;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
-class ThreatResourceTest extends AbstractE2ETest {
+class ThreatResourceTest {
 
     @Test
     @TestSecurity(
@@ -116,5 +118,98 @@ class ThreatResourceTest extends AbstractE2ETest {
                 .then()
                 .statusCode(200)
                 .body("resolvedCount", greaterThanOrEqualTo(1));
+    }
+
+    @Test
+    @TestSecurity(
+            user = "admin",
+            roles = {"gnm-admin"})
+    void testListResolveUnresolveNoteAndAcceptSshKeyLifecycle() {
+        final java.util.concurrent.atomic.AtomicReference<java.util.UUID> sshThreatId =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<java.util.UUID> devIdRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice dev = new PhysicalDevice();
+                            dev.displayName = "SSH Target";
+                            dev.firstSeen = Instant.now();
+                            dev.lastSeen = Instant.now();
+                            dev.persist();
+                            devIdRef.set(dev.id);
+
+                            FingerprintVector fp = new FingerprintVector();
+                            fp.physicalDevice = dev;
+                            fp.version = 1;
+                            fp.sshHostKeys = new java.util.ArrayList<>(List.of("SHA256:oldKey"));
+                            fp.capturedAt = Instant.now();
+                            fp.persist();
+
+                            NetworkService ssh = new NetworkService();
+                            ssh.physicalDevice = dev;
+                            ssh.port = 22;
+                            ssh.protocol = "TCP";
+                            ssh.serviceType = "SSH";
+                            ssh.sshHostKey = "SHA256:oldKey";
+                            ssh.sshHostKeyTrusted = false;
+                            ssh.persist();
+
+                            ThreatEvent t = new ThreatEvent();
+                            t.severity = "HIGH";
+                            t.description =
+                                    "SSH Host Key mutation detected! Key: SHA256:newTrustedKey123";
+                            t.physicalDeviceId = dev.id;
+                            t.detectedAt = Instant.now();
+                            t.resolved = false;
+                            t.persist();
+                            sshThreatId.set(t.id);
+                        });
+
+        given().when()
+                .get("/api/threats")
+                .then()
+                .statusCode(200)
+                .body("size()", greaterThanOrEqualTo(1));
+
+        given().contentType("application/json")
+                .body(Map.of("notes", "Verified maintenance rotation"))
+                .when()
+                .put("/api/threats/" + sshThreatId.get() + "/note")
+                .then()
+                .statusCode(200)
+                .body("notes", is("Verified maintenance rotation"));
+
+        given().when()
+                .put("/api/threats/" + sshThreatId.get() + "/resolve")
+                .then()
+                .statusCode(200)
+                .body("resolved", is(true));
+
+        given().when()
+                .put("/api/threats/" + sshThreatId.get() + "/unresolve")
+                .then()
+                .statusCode(200)
+                .body("resolved", is(false));
+
+        given().when()
+                .put("/api/threats/" + sshThreatId.get() + "/accept-ssh-key")
+                .then()
+                .statusCode(200)
+                .body("resolved", is(true));
+
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            NetworkService ssh =
+                                    NetworkService.find(
+                                                    "physicalDevice.id = ?1 and serviceType = 'SSH'",
+                                                    devIdRef.get())
+                                            .firstResult();
+                            assertNotNull(ssh);
+                            assertEquals("SHA256:newTrustedKey123", ssh.sshHostKey);
+                            assertTrue(ssh.sshHostKeyTrusted);
+                        });
     }
 }

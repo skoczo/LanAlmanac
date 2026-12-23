@@ -31,11 +31,31 @@ public class BackupResource {
     @ConfigProperty(name = "gnm.backup.max-upload-bytes", defaultValue = "268435456")
     long maxUploadBytes;
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    @jakarta.inject.Inject
-    com.gnm.audit.AuditService auditService;
+    @jakarta.inject.Inject com.gnm.audit.AuditService auditService;
 
-    public record BackupDownloadRequest(char[] password) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record BackupDownloadRequest(char[] password) {
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof BackupDownloadRequest that)) {
+                return false;
+            }
+            return Arrays.equals(this.password, that.password);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(this.password);
+        }
+
+        @Override
+        public String toString() {
+            return "BackupDownloadRequest[password=REDACTED]";
+        }
+    }
 
     @POST
     @Path("/download")

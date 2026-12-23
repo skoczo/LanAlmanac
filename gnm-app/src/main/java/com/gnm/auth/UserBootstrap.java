@@ -30,7 +30,7 @@ public class UserBootstrap {
     private String adminUsername;
 
     @ConfigProperty(name = "gnm.auth.local.password")
-    private Optional<String> adminPassword;
+    private Optional<String> adminPassword = Optional.empty();
 
     @Transactional
     void onStart(@Observes StartupEvent ev) {
@@ -45,12 +45,11 @@ public class UserBootstrap {
             return Optional.empty();
         }
 
+        Optional<String> nonBlankConfigured = configuredPassword.filter(p -> !p.isBlank());
         Optional<String> generatedPassword = Optional.empty();
         String rawPassword;
-        if (configuredPassword != null
-                && configuredPassword.isPresent()
-                && !configuredPassword.get().isBlank()) {
-            rawPassword = configuredPassword.get();
+        if (nonBlankConfigured.isPresent()) {
+            rawPassword = nonBlankConfigured.get();
         } else {
             rawPassword = generateRandomPassword(24);
             generatedPassword = Optional.of(rawPassword);

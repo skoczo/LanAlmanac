@@ -327,4 +327,56 @@ class DeviceResourceTest {
         // Get status history
         given().when().get("/api/devices/" + device.id + "/status-history").then().statusCode(200);
     }
+
+    @Test
+    @TestSecurity(user = "admin", roles = "gnm-admin")
+    void testOutOfScopeListingPurgeAndPagination() {
+        final java.util.concurrent.atomic.AtomicReference<java.util.UUID> outId =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice out = new PhysicalDevice();
+                            out.displayName = "Out Of Scope Node";
+                            out.deviceType = DeviceType.SERVER;
+                            out.firstSeen = Instant.now();
+                            out.lastSeen = Instant.now();
+                            out.status = DeviceStatus.OFFLINE;
+                            out.persist();
+
+                            com.gnm.model.NetworkIdentity id = new com.gnm.model.NetworkIdentity();
+                            id.physicalDevice = out;
+                            id.ipAddress = "10.250.250.99";
+                            id.macAddress = "00:11:22:33:44:99";
+                            id.firstSeen = Instant.now();
+                            id.lastSeen = Instant.now();
+                            id.current = true;
+                            id.persist();
+                            outId.set(out.id);
+                        });
+
+        given().when().get("/api/devices?page=0&size=10").then().statusCode(200);
+
+        given().when()
+                .get("/api/devices/out-of-scope")
+                .then()
+                .statusCode(200)
+                .body("size()", is(1))
+                .body("[0].displayName", is("Out Of Scope Node"));
+
+        given().contentType(ContentType.JSON)
+                .body(Map.of("confirm", false, "deviceIds", List.of(outId.get().toString())))
+                .when()
+                .post("/api/devices/out-of-scope/purge")
+                .then()
+                .statusCode(400);
+
+        given().contentType(ContentType.JSON)
+                .body(Map.of("confirm", true, "deviceIds", List.of(outId.get().toString())))
+                .when()
+                .post("/api/devices/out-of-scope/purge")
+                .then()
+                .statusCode(200)
+                .body("deletedCount", is(1));
+    }
 }

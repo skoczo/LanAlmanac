@@ -42,7 +42,8 @@ public class EventWebSocket {
         final AuthTicket ticket;
         final LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<>(CLIENT_QUEUE_CAPACITY);
         final AtomicBoolean closed = new AtomicBoolean(false);
-        volatile Thread drainerThread;
+        final java.util.concurrent.atomic.AtomicReference<Thread> drainerThread =
+                new java.util.concurrent.atomic.AtomicReference<>();
 
         ClientChannel(WebSocketConnection conn, AuthTicket ticket) {
             this.conn = conn;
@@ -112,13 +113,13 @@ public class EventWebSocket {
         if (previous != null) {
             closeChannel(previous);
         }
-        channel.drainerThread = Thread.startVirtualThread(() -> drainChannel(channel));
+        channel.drainerThread.set(Thread.startVirtualThread(() -> drainChannel(channel)));
     }
 
     private void closeChannel(ClientChannel channel) {
         channel.closed.set(true);
         channel.queue.clear();
-        Thread t = channel.drainerThread;
+        Thread t = channel.drainerThread.get();
         if (t != null) {
             t.interrupt();
         }

@@ -45,17 +45,19 @@ public class DeviceLivenessManager {
     private final Map<UUID, CompletableFuture<Void>> inFlightDeviceChecks =
             new ConcurrentHashMap<>();
 
-    private volatile Set<String> cachedLocalHostIps = Set.of();
+    private final java.util.concurrent.atomic.AtomicReference<Set<String>> cachedLocalHostIps =
+            new java.util.concurrent.atomic.AtomicReference<>(Set.of());
     private volatile Instant localHostIpsRefreshedAt = Instant.EPOCH;
 
     private volatile Instant lastSummaryLogAt = Instant.EPOCH;
     private static final int MAX_CONCURRENT_ACTIVE_CHECKS = 24;
     private final java.util.concurrent.Semaphore activeCheckPermits =
             new java.util.concurrent.Semaphore(MAX_CONCURRENT_ACTIVE_CHECKS);
-    private volatile java.util.function.Predicate<String> reachabilityCheckOverride;
+    private final java.util.concurrent.atomic.AtomicReference<java.util.function.Predicate<String>>
+            reachabilityCheckOverride = new java.util.concurrent.atomic.AtomicReference<>();
 
     void setReachabilityCheckForTest(java.util.function.Predicate<String> override) {
-        this.reachabilityCheckOverride = override;
+        this.reachabilityCheckOverride.set(override);
     }
 
     @Inject java.time.Clock clock;
@@ -127,7 +129,7 @@ public class DeviceLivenessManager {
         if (localHostIpsRefreshedAt.plusSeconds(60).isBefore(now)) {
             refreshLocalHostIps(now);
         }
-        return cachedLocalHostIps.contains(ip);
+        return cachedLocalHostIps.get().contains(ip);
     }
 
     private void refreshLocalHostIps(Instant now) {
@@ -150,7 +152,7 @@ public class DeviceLivenessManager {
         } catch (Exception e) {
             LOG.debug("Could not enumerate local host IPv4 interfaces", e);
         }
-        cachedLocalHostIps = Set.copyOf(detected);
+        cachedLocalHostIps.set(Set.copyOf(detected));
         localHostIpsRefreshedAt = now;
     }
 
@@ -198,7 +200,7 @@ public class DeviceLivenessManager {
         }
 
         // Passive silence window before sending lightweight active ARP/TCP probe (30s..120s)
-        int activeCheckSeconds = Math.clamp(missedThreshold * 30, 30, 120);
+        int activeCheckSeconds = Math.clamp(missedThreshold * 30L, 30, 120);
 
         List<PhysicalDevice> allDevices;
         try {
@@ -268,7 +270,7 @@ public class DeviceLivenessManager {
 
         // Self-host safeguard: the machine running GNM is inherently online even though
         // PassivePacketListener skips self-originated frames via isLocal().
-        if (reachabilityCheckOverride == null) {
+        if (reachabilityCheckOverride.get() == null) {
             for (String ip : currentIps) {
                 if (isLocalHostIp(ip, now)) {
                     recordActivity(ip);
@@ -420,7 +422,7 @@ public class DeviceLivenessManager {
             int effMissedThreshold) {
         String respondingIp = null;
         for (String targetIp : currentIps) {
-            java.util.function.Predicate<String> checker = reachabilityCheckOverride;
+            java.util.function.Predicate<String> checker = reachabilityCheckOverride.get();
             boolean reachable =
                     checker != null
                             ? checker.test(targetIp)

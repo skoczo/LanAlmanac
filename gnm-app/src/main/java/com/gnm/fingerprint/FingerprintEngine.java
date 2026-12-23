@@ -381,7 +381,7 @@ public class FingerprintEngine {
                                                                     + "ms) reached. Scanning cancelled for IP: "
                                                                     + sighting.ipAddress);
                                                 } catch (InterruptedException ignored) {
-                                                    // Cancelled cleanly before timeout
+                                                    Thread.currentThread().interrupt();
                                                 }
                                             });
 

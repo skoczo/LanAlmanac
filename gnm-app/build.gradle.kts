@@ -1,5 +1,6 @@
 plugins {
     java
+    jacoco
     eclipse
     checkstyle
     pmd
@@ -109,6 +110,16 @@ tasks.withType<Test> {
     }
     System.getProperty("gnm.perf.counts")?.let {
         systemProperty("gnm.perf.counts", it)
+    }
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        csv.required.set(true)
+        html.required.set(false)
     }
 }
 

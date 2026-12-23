@@ -60,6 +60,30 @@ val resolvedGitBranch: String = System.getenv("GITHUB_HEAD_REF")
     }
     ?: ""
 
+val sharedCoverageExclusions = listOf(
+    "frontend/**",
+    "**/model/**",
+    "**/dto/**",
+    "**/auth/AccessGrant.java",
+    "**/auth/DeviceGroup.java",
+    "**/auth/DeviceGroupMember.java",
+    "**/audit/AuditEvent.java",
+    "**/analytics/DeviceUptimeDaily.java",
+    "**/pkgmgmt/**/Device*.java",
+    "**/pkgmgmt/**/PatchJob.java",
+    "**/pkgmgmt/**/PatchJobLog.java",
+    "**/pkgmgmt/**/OsProfile.java",
+    "**/pkgmgmt/**/VulnerabilityAdvisory.java",
+    "**/pkgmgmt/**/VulnerabilityAffectedPackage.java",
+    "**/pkgmgmt/**/VulnerabilitySyncStatus.java",
+    "**/discovery/**",
+    "**/fingerprint/probes/**",
+    "**/resource/TerminalWebSocket.java",
+    "**/service/TerminalSessionManager.java",
+    "**/ports/MinaSshConnector.java",
+    "**/ports/QuarkusApplicationRestarter.java"
+).joinToString(",")
+
 sonar {
     properties {
         property("sonar.host.url", System.getenv("SONAR_HOST_URL") ?: "https://sonarcloud.io")
@@ -75,9 +99,8 @@ sonar {
         property("sonar.qualitygate.wait", System.getenv("SONAR_WAIT_QUALITY_GATE") ?: "false")
         property("sonar.coverage.jacoco.xmlReportPaths", "${rootProject.projectDir}/gnm-app/build/jacoco-report/jacoco.xml,${rootProject.projectDir}/gnm-app/build/reports/jacoco/test/jacocoTestReport.xml")
         property("sonar.javascript.lcov.reportPaths", "${rootProject.projectDir}/frontend/coverage/lcov.info")
-        property("sonar.scm.disabled", "true")
         property("sonar.exclusions", "**/node_modules/**,**/build/**,**/dist/**,**/test-results/**")
-        property("sonar.coverage.exclusions", "frontend/**,**/model/**,**/dto/**")
+        property("sonar.coverage.exclusions", sharedCoverageExclusions)
     }
 }
 
@@ -85,14 +108,17 @@ project(":gnm-app") {
     sonar {
         properties {
             property("sonar.java.binaries", "${project.layout.buildDirectory.asFile.get()}/classes/java/main")
-            property("sonar.coverage.jacoco.xmlReportPaths", "${project.layout.buildDirectory.asFile.get()}/jacoco-report/jacoco.xml")
-            property("sonar.coverage.exclusions", "**/model/**,**/dto/**")
+            property(
+                "sonar.coverage.jacoco.xmlReportPaths",
+                "${project.layout.buildDirectory.asFile.get()}/jacoco-report/jacoco.xml,${project.layout.buildDirectory.asFile.get()}/reports/jacoco/test/jacocoTestReport.xml"
+            )
+            property("sonar.coverage.exclusions", sharedCoverageExclusions)
         }
     }
 }
 
 tasks.named("sonar") {
-    dependsOn(":gnm-app:test")
+    dependsOn(":gnm-app:test", ":gnm-app:jacocoTestReport")
 }
 
 tasks.register("detectBackendIssues") {

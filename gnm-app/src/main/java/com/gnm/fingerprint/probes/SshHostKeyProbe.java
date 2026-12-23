@@ -29,10 +29,11 @@ public class SshHostKeyProbe implements NetworkProbe {
             new AttributeRepository.AttributeKey<>();
 
     private final ReentrantLock clientLock = new ReentrantLock();
-    private volatile SshClient sharedClient;
+    private final java.util.concurrent.atomic.AtomicReference<SshClient> sharedClient =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     private SshClient getOrStartClient() {
-        SshClient existing = sharedClient;
+        SshClient existing = sharedClient.get();
         if (existing != null
                 && existing.isStarted()
                 && !existing.isClosing()
@@ -41,7 +42,7 @@ public class SshHostKeyProbe implements NetworkProbe {
         }
         clientLock.lock();
         try {
-            existing = sharedClient;
+            existing = sharedClient.get();
             if (existing != null
                     && existing.isStarted()
                     && !existing.isClosing()
@@ -57,7 +58,7 @@ public class SshHostKeyProbe implements NetworkProbe {
                         return false; // Intentionally abort session after capturing server key
                     });
             client.start();
-            sharedClient = client;
+            sharedClient.set(client);
             return client;
         } finally {
             clientLock.unlock();
@@ -68,8 +69,7 @@ public class SshHostKeyProbe implements NetworkProbe {
     void shutdownClient() {
         clientLock.lock();
         try {
-            SshClient client = sharedClient;
-            sharedClient = null;
+            SshClient client = sharedClient.getAndSet(null);
             if (client != null) {
                 awaitSshFuture(client.close(true), 2000);
             }

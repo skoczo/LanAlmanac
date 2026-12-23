@@ -119,4 +119,73 @@ class NotificationDispatcherTest {
                 IllegalArgumentException.class,
                 () -> WebhookNotificationSink.validateUrl("ftp://example.com/hook"));
     }
+
+    @Test
+    void handlesTestAlertsThreatEventsHttpErrorsDisabledSinksAndUrlValidationEdgeCases()
+            throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/fail",
+                exchange -> {
+                    exchange.sendResponseHeaders(503, -1);
+                    exchange.close();
+                });
+        server.createContext(
+                "/ok/topic",
+                exchange -> {
+                    assertEquals("default", exchange.getRequestHeaders().getFirst("Priority"));
+                    byte[] ok = "ok".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, ok.length);
+                    try (OutputStream os = exchange.getResponseBody()) {
+                        os.write(ok);
+                    }
+                });
+        server.start();
+
+        String base = "http://127.0.0.1:" + server.getAddress().getPort();
+        WebhookNotificationSink failingWebhook = new WebhookNotificationSink(true, base + "/fail");
+        NtfyNotificationSink failingNtfy = new NtfyNotificationSink(true, base + "/", "fail");
+        NtfyNotificationSink okNtfy = new NtfyNotificationSink(true, base + "/ok/", "topic");
+        WebhookNotificationSink disabledWebhook =
+                new WebhookNotificationSink(false, base + "/fail");
+        NtfyNotificationSink disabledNtfy = new NtfyNotificationSink(false, base, "topic");
+
+        assertEquals("webhook", failingWebhook.name());
+        assertEquals("ntfy", okNtfy.name());
+        assertEquals(false, disabledWebhook.isEnabled());
+        assertEquals(false, disabledNtfy.isEnabled());
+
+        NotificationDispatcher emptyDispatcher = new NotificationDispatcher(List.of(), null);
+        assertEquals(0, emptyDispatcher.dispatch(null).get("attempted"));
+        assertEquals(0, emptyDispatcher.sendTestAlert().get("attempted"));
+        emptyDispatcher.onThreatEvent(null);
+
+        NotificationDispatcher dispatcher =
+                new NotificationDispatcher(
+                        List.of(failingWebhook, failingNtfy, okNtfy, disabledWebhook, disabledNtfy),
+                        Clock.systemUTC());
+        var testRes = dispatcher.sendTestAlert();
+        assertEquals(3, testRes.get("attempted"));
+        assertEquals(1, testRes.get("succeeded"));
+        assertEquals(2, testRes.get("failed"));
+
+        com.gnm.model.ThreatEvent threat = new com.gnm.model.ThreatEvent();
+        threat.severity = "CRITICAL";
+        threat.description = "ARP spoofing detected";
+        threat.physicalDeviceId = java.util.UUID.randomUUID();
+        dispatcher.onThreatEvent(threat);
+
+        assertThrows(IllegalArgumentException.class, () -> WebhookNotificationSink.validateUrl(""));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> WebhookNotificationSink.validateUrl("http://example.com/\nfoo"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> WebhookNotificationSink.validateUrl("https:///missing-host"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        new NtfyNotificationSink(true, base, "   ")
+                                .send(new NotificationMessage("E", "LOW", null, null, null, null)));
+    }
 }

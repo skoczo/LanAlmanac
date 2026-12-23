@@ -35,7 +35,7 @@ public class ScheduledBackupService {
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss").withZone(ZoneOffset.UTC);
 
     @ConfigProperty(name = "gnm.backup.key")
-    java.util.Optional<String> configuredBackupKey;
+    java.util.Optional<String> configuredBackupKey = java.util.Optional.empty();
 
     @ConfigProperty(name = "gnm.backup.schedule.dir", defaultValue = "backups")
     String configuredBackupDir;
@@ -68,7 +68,7 @@ public class ScheduledBackupService {
         if (!enabled) {
             return;
         }
-        String rawKey = configuredBackupKey != null ? configuredBackupKey.orElse("") : "";
+        String rawKey = configuredBackupKey.orElse("");
         if (rawKey.isBlank()) {
             LOG.warn("Scheduled backups are enabled but gnm.backup.key (GNM_BACKUP_KEY) is unset.");
             return;

@@ -64,6 +64,9 @@ public class DefaultProcessRunner implements ProcessRunner {
     private static String awaitOutput(CompletableFuture<String> future) {
         try {
             return future.get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
         } catch (Exception e) {
             return "";
         }

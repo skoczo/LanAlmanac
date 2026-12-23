@@ -88,7 +88,7 @@ public class SettingsService {
         return new SettingDto(setting.key, setting.value);
     }
 
-    private String validateValue(String key, String rawValue) {
+    String validateValue(String key, String rawValue) {
         String value = rawValue != null ? rawValue.trim() : "";
         return switch (key) {
             case "APP_MODE" -> {
