@@ -9,6 +9,13 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    groups:
+      vite-toolchain:
+        patterns:
+          - "vite"
+          - "@vitejs/plugin-react"
+          - "@tailwindcss/vite"
+          - "vitest"
 
   - package-ecosystem: "gomod"
     directory: "/gnm-pkg-worker"

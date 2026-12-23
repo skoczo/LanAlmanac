@@ -46,6 +46,11 @@ jobs:
         run: |
           npm ci
           npm audit --audit-level=high
+      - name: Verify frontend build and unit tests
+        working-directory: frontend
+        run: |
+          npm run build
+          npm test
 
   trivy-scan:
     runs-on: ubuntu-latest
