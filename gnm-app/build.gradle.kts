@@ -52,7 +52,7 @@ dependencies {
     implementation("org.snmp4j:snmp4j:3.7.7")
     
     // Cryptography
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     
     // SSH (Remote Access)
     implementation("org.apache.sshd:sshd-core:2.13.1")
