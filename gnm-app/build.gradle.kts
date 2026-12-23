@@ -13,7 +13,7 @@ repositories {
 }
 
 dependencies {
-    implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:3.38.1"))
+    implementation(enforcedPlatform("io.quarkus.platform:quarkus-bom:4.0.2.1"))
     
     // REST API & JSON
     implementation("io.quarkus:quarkus-rest")
