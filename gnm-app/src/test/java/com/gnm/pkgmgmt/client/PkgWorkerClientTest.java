@@ -18,6 +18,11 @@ import com.gnm.model.NetworkService;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.enums.CredentialCategory;
 import com.gnm.model.enums.CredentialType;
+import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.InventorySpec;
+import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.LockSpec;
+import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PatchExecSpec;
+import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec;
+import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.UpdateCheckSpec;
 import com.gnm.service.VaultEngine;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
@@ -421,7 +426,7 @@ class PkgWorkerClientTest {
                 "/v1/inventory",
                 ex -> {
                     byte[] b =
-                            "{\"packages\":[],\"totalCount\":0,\"durationMs\":12}"
+                            "{\"packages\":[],\"totalParsed\":0,\"durationMs\":12}"
                                     .getBytes(StandardCharsets.UTF_8);
                     ex.getResponseHeaders().set("Content-Type", "application/json");
                     ex.sendResponseHeaders(200, b.length);
@@ -482,34 +487,37 @@ class PkgWorkerClientTest {
         assertEquals(TRUSTED_FP, client.fetchSshFingerprint("10.0.0.15", 22).fingerprintSha256());
 
         PhysicalDevice dev = buildDevice(true);
+        var privilege = new PrivilegeSpec("NONE", null, null, List.of());
+        var lock = new LockSpec(List.of(), null, 1, List.of(1));
         var inv =
                 client.collectInventory(
                         dev,
                         Map.of(),
                         Map.of("os.id", "debian"),
-                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.InventorySpec(
-                                "dpkg-query", "TAB_DELIMITED", null, List.of(), 30),
-                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec(
-                                "NONE", null, null),
+                        new InventorySpec(
+                                "dpkg-query", false, 30, "TAB_DELIMITED", Map.of(), null),
+                        privilege,
                         null);
-        assertEquals(0, inv.response().totalCount());
+        assertEquals(List.of(), inv.response().packages());
+        assertEquals(12, inv.response().durationMs());
 
         var upd =
                 client.checkUpdates(
                         dev,
                         Map.of(),
                         true,
-                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.UpdateCheckSpec(
+                        new UpdateCheckSpec(
                                 "apt-get update",
+                                false,
                                 "apt-get -s upgrade",
-                                "REGEX_MULTILINE",
-                                ".*",
+                                false,
+                                List.of(0),
                                 List.of(),
-                                "test -f /var/run/reboot-required",
-                                30),
-                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec(
-                                "NONE", null, null),
-                        new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.LockSpec(null, 1, 1));
+                                30,
+                                "REGEX_MULTILINE",
+                                Map.of()),
+                        privilege,
+                        lock);
         assertEquals(0, upd.response().updates().size());
 
         List<String> frameTypes = new java.util.ArrayList<>();
@@ -519,16 +527,20 @@ class PkgWorkerClientTest {
                 Map.of(),
                 "FULL_UPGRADE",
                 List.of(),
-                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PatchExecSpec(
+                new PatchExecSpec(
+                        null,
+                        null,
                         "apt-get upgrade -y",
-                        "apt-get install -y",
                         null,
                         null,
                         "test -f /var/run/reboot-required",
+                        List.of(0),
+                        false,
+                        Map.of(),
                         60,
                         30),
-                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.PrivilegeSpec("NONE", null, null),
-                new com.gnm.pkgmgmt.client.dto.WorkerContractDtos.LockSpec(null, 1, 1),
+                privilege,
+                lock,
                 frame -> frameTypes.add(frame.type()));
         assertEquals(List.of("STDOUT", "EXIT"), frameTypes);
 
