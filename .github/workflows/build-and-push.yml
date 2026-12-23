@@ -141,7 +141,7 @@ jobs:
 
       - name: Set up Go
         if: steps.check_worker.outputs.exists == 'true'
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: '1.23'
           cache-dependency-path: gnm-pkg-worker/go.mod
