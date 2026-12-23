@@ -55,7 +55,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     
     // SSH (Remote Access)
-    implementation("org.apache.sshd:sshd-core:2.13.1")
+    implementation("org.apache.sshd:sshd-core:2.21.0")
     
     // Testing
     testImplementation("io.quarkus:quarkus-junit5")
