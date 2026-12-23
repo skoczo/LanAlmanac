@@ -13,6 +13,7 @@ import io.quarkus.test.security.TestSecurity;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
@@ -85,25 +86,31 @@ class ThreatResourceTest {
             user = "admin",
             roles = {"gnm-admin", "ADMIN"})
     void testResolveAllAndDeviceThreats() {
-        java.util.UUID devId = java.util.UUID.randomUUID();
-        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
-                .run(
-                        () -> {
-                            ThreatEvent t1 = new ThreatEvent();
-                            t1.severity = "HIGH";
-                            t1.description = "Test threat on device";
-                            t1.physicalDeviceId = devId;
-                            t1.detectedAt = Instant.now();
-                            t1.resolved = false;
-                            t1.persist();
+        UUID devId =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () -> {
+                                    Instant now = Instant.now();
+                                    PhysicalDevice device = new PhysicalDevice();
+                                    device.displayName = "Threat Resolution Target";
+                                    device.firstSeen = now;
+                                    device.lastSeen = now;
+                                    device.persistAndFlush();
 
-                            ThreatEvent t2 = new ThreatEvent();
-                            t2.severity = "MEDIUM";
-                            t2.description = "Global unassigned threat";
-                            t2.detectedAt = Instant.now();
-                            t2.resolved = false;
-                            t2.persist();
-                        });
+                                    ThreatEvent t1 = new ThreatEvent();
+                                    t1.severity = "HIGH";
+                                    t1.description = "Test threat on device";
+                                    t1.physicalDeviceId = device.id;
+                                    t1.detectedAt = now;
+                                    t1.persist();
+
+                                    ThreatEvent t2 = new ThreatEvent();
+                                    t2.severity = "MEDIUM";
+                                    t2.description = "Global unassigned threat";
+                                    t2.detectedAt = now;
+                                    t2.persist();
+                                    return device.id;
+                                });
 
         // Resolve by device
         given().when()
@@ -152,6 +159,8 @@ class ThreatResourceTest {
                             ssh.port = 22;
                             ssh.protocol = "TCP";
                             ssh.serviceType = "SSH";
+                            ssh.firstSeen = dev.firstSeen;
+                            ssh.lastSeen = dev.lastSeen;
                             ssh.sshHostKey = "SHA256:oldKey";
                             ssh.sshHostKeyTrusted = false;
                             ssh.persist();

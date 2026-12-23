@@ -91,7 +91,7 @@ class CredentialResourceTest {
                                         "secret",
                                         "topSecretPw1!",
                                         "categories",
-                                        java.util.List.of("PKG_MANAGEMENT", "SSH")))
+                                        java.util.List.of("PKG_MANAGEMENT", "SSH_TERMINAL")))
                         .when()
                         .post("/api/credentials/device/" + testDevice.id)
                         .then()
@@ -157,7 +157,7 @@ class CredentialResourceTest {
                                 "secret",
                                 "rotatedPw3!",
                                 "categories",
-                                java.util.List.of("PKG_MANAGEMENT", "SSH")))
+                                java.util.List.of("PKG_MANAGEMENT", "SSH_TERMINAL")))
                 .when()
                 .put("/api/credentials/" + id2)
                 .then()

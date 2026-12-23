@@ -214,7 +214,7 @@ public class SettingsService {
         if (raw.isEmpty()) {
             throw new IllegalArgumentException("gnm.subnet cannot be empty");
         }
-        for (String part : raw.split(",")) {
+        for (String part : raw.split(",", -1)) {
             String cidr = part.trim();
             if (cidr.isEmpty()) {
                 throw new IllegalArgumentException("Empty CIDR entry in gnm.subnet");
