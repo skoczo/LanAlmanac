@@ -48,9 +48,80 @@ public final class DirectDnsPtrClient {
             byte[] buf = new byte[1024];
             DatagramPacket response = new DatagramPacket(buf, buf.length);
             socket.receive(response);
-            return parsePtrResponse(txId, response.getData(), response.getLength());
+            String resolved = parsePtrResponse(txId, response.getData(), response.getLength());
+            if (resolved == null || isSyntheticIpEchoHostname(ipAddress, resolved)) {
+                return null;
+            }
+            return resolved;
         } catch (IOException e) {
             return null;
+        }
+    }
+
+    /**
+     * Rejects synthetic reverse-DNS PTR records that merely echo the queried IPv4 octets (for
+     * example AWS VPC {@code ip-192-168-1-105.us-west-2.compute.internal}, {@code *.ec2.internal},
+     * or ISP {@code 105-1-168-192.dynamic.example.net}), which are tied to an ephemeral IP lease
+     * rather than a persistent physical device identity.
+     */
+    public static boolean isSyntheticIpEchoHostname(String ipAddress, String hostname) {
+        if (hostname == null || hostname.isBlank()) {
+            return true;
+        }
+        String normalized = hostname.trim().toLowerCase(java.util.Locale.ROOT);
+        if (normalized.endsWith(".")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        if (normalized.isEmpty()
+                || "localhost".equals(normalized)
+                || "localhost.localdomain".equals(normalized)
+                || normalized.endsWith(".in-addr.arpa")
+                || normalized.endsWith(".ip6.arpa")
+                || normalized.endsWith(".compute.internal")
+                || normalized.endsWith(".ec2.internal")) {
+            return true;
+        }
+        if (ipAddress == null || ipAddress.isBlank()) {
+            return false;
+        }
+        String trimmedIp = ipAddress.trim();
+        if (normalized.equalsIgnoreCase(trimmedIp)) {
+            return true;
+        }
+        String[] p = trimmedIp.split("\\.");
+        if (p.length != 4) {
+            return false;
+        }
+        String[] patterns = {
+            p[0] + "-" + p[1] + "-" + p[2] + "-" + p[3],
+            p[3] + "-" + p[2] + "-" + p[1] + "-" + p[0],
+            p[0] + "_" + p[1] + "_" + p[2] + "_" + p[3],
+            p[3] + "_" + p[2] + "_" + p[1] + "_" + p[0],
+            p[0] + "." + p[1] + "." + p[2] + "." + p[3],
+            p[3] + "." + p[2] + "." + p[1] + "." + p[0]
+        };
+        for (String pat : patterns) {
+            if (containsAtNonDigitBoundary(normalized, pat)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsAtNonDigitBoundary(String haystack, String needle) {
+        int from = 0;
+        while (true) {
+            int idx = haystack.indexOf(needle, from);
+            if (idx < 0) {
+                return false;
+            }
+            boolean startOk = idx == 0 || !Character.isDigit(haystack.charAt(idx - 1));
+            int end = idx + needle.length();
+            boolean endOk = end == haystack.length() || !Character.isDigit(haystack.charAt(end));
+            if (startOk && endOk) {
+                return true;
+            }
+            from = idx + 1;
         }
     }
 

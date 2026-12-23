@@ -10,6 +10,7 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +41,7 @@ class FingerprintEngineLocalMacHostnameMergeTest {
     @BeforeEach
     @Transactional
     void cleanDatabase() {
+        engine.setSkipActiveProbesForTest(true);
         engine.flushAndClear();
         NetworkSighting.deleteAll();
         NetworkIdentity.deleteAll();
@@ -47,6 +49,11 @@ class FingerprintEngineLocalMacHostnameMergeTest {
         PhysicalDevice.deleteAll();
         ThreatEvent.deleteAll();
         GlobalSetting.deleteAll();
+    }
+
+    @AfterEach
+    void restoreProbes() {
+        engine.setSkipActiveProbesForTest(false);
     }
 
     /**

@@ -11,6 +11,7 @@ import jakarta.transaction.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +23,7 @@ class FingerprintEngineTest {
     @BeforeEach
     @Transactional
     void cleanDatabase() {
+        engine.setSkipActiveProbesForTest(true);
         // Clean out previous records to avoid test collisions
         NetworkSighting.deleteAll();
         NetworkIdentity.deleteAll();
@@ -29,6 +31,11 @@ class FingerprintEngineTest {
         PhysicalDevice.deleteAll();
         ThreatEvent.deleteAll();
         GlobalSetting.deleteAll();
+    }
+
+    @AfterEach
+    void restoreProbes() {
+        engine.setSkipActiveProbesForTest(false);
     }
 
     @Test

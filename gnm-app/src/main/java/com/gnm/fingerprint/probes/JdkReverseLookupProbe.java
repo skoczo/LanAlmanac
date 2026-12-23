@@ -77,8 +77,7 @@ public class JdkReverseLookupProbe implements NetworkProbe {
                 if (tokens.length >= 2 && targetIp.equals(tokens[0])) {
                     String candidate = tokens[1].trim();
                     if (!candidate.isEmpty()
-                            && !candidate.equalsIgnoreCase("localhost")
-                            && !candidate.equals(targetIp)) {
+                            && !DirectDnsPtrClient.isSyntheticIpEchoHostname(targetIp, candidate)) {
                         return candidate;
                     }
                 }

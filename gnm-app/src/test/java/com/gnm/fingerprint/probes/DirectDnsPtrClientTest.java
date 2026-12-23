@@ -1,6 +1,7 @@
 package com.gnm.fingerprint.probes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -120,5 +121,26 @@ class DirectDnsPtrClientTest {
         assertTrue(
                 !Files.exists(javaMain.resolve("fingerprint/probes/JndiDefaultGatewayProbe.java")),
                 "JndiDefaultGatewayProbe.java must be removed");
+    }
+
+    @Test
+    void filtersOutSyntheticCloudAndIspIpEchoReverseDnsNames() {
+        assertTrue(
+                DirectDnsPtrClient.isSyntheticIpEchoHostname(
+                        "172.20.0.50", "ip-172-20-0-50.us-west-2.compute.internal"));
+        assertTrue(
+                DirectDnsPtrClient.isSyntheticIpEchoHostname(
+                        "192.168.1.105", "ip-192-168-1-105.ec2.internal"));
+        assertTrue(
+                DirectDnsPtrClient.isSyntheticIpEchoHostname(
+                        "192.168.1.105", "105-1-168-192.dynamic.isp.example"));
+        assertTrue(DirectDnsPtrClient.isSyntheticIpEchoHostname("192.168.1.105", "192.168.1.105"));
+        assertTrue(DirectDnsPtrClient.isSyntheticIpEchoHostname("192.168.1.105", "localhost"));
+
+        assertFalse(DirectDnsPtrClient.isSyntheticIpEchoHostname("192.168.1.42", "router.lan"));
+        assertFalse(
+                DirectDnsPtrClient.isSyntheticIpEchoHostname("172.20.0.50", "android-phone.lan"));
+        assertFalse(
+                DirectDnsPtrClient.isSyntheticIpEchoHostname("10.0.0.1", "node-110-0-0-12.lan"));
     }
 }
