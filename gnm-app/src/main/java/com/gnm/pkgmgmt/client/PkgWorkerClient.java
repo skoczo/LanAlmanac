@@ -205,6 +205,98 @@ public class PkgWorkerClient {
         this.httpClient = buildHttpClient(this.baseUrl, this.tlsMode, this.observedPeerCertSha256);
     }
 
+    static final class PinnedWorkerTrustManager extends javax.net.ssl.X509ExtendedTrustManager {
+        private final java.util.concurrent.atomic.AtomicReference<String> observedPeerCertSha256;
+
+        PinnedWorkerTrustManager(
+                java.util.concurrent.atomic.AtomicReference<String> observedPeerCertSha256) {
+            this.observedPeerCertSha256 = observedPeerCertSha256;
+        }
+
+        private void validateAndCaptureServerLeaf(
+                java.security.cert.X509Certificate[] chain, String authType)
+                throws java.security.cert.CertificateException {
+            if (chain == null || chain.length == 0 || chain[0] == null) {
+                throw new java.security.cert.CertificateException("Missing peer certificate");
+            }
+            if (authType == null || authType.isBlank()) {
+                throw new java.security.cert.CertificateException(
+                        "Missing TLS authentication type");
+            }
+            java.security.cert.X509Certificate leaf = chain[0];
+            leaf.checkValidity();
+            if (leaf.getSubjectX500Principal().equals(leaf.getIssuerX500Principal())) {
+                try {
+                    leaf.verify(leaf.getPublicKey());
+                } catch (java.security.GeneralSecurityException e) {
+                    throw new java.security.cert.CertificateException(
+                            "Invalid self-signed peer certificate signature", e);
+                }
+            }
+            try {
+                byte[] digest =
+                        java.security.MessageDigest.getInstance("SHA-256")
+                                .digest(leaf.getEncoded());
+                observedPeerCertSha256.set(java.util.HexFormat.of().formatHex(digest));
+            } catch (Exception e) {
+                throw new java.security.cert.CertificateException(
+                        "Failed hashing peer certificate", e);
+            }
+        }
+
+        @Override
+        public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType)
+                throws java.security.cert.CertificateException {
+            throw new java.security.cert.CertificateException(
+                    "Client certificate authentication is not supported by PkgWorkerClient");
+        }
+
+        @Override
+        public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType)
+                throws java.security.cert.CertificateException {
+            validateAndCaptureServerLeaf(chain, authType);
+        }
+
+        @Override
+        public void checkClientTrusted(
+                java.security.cert.X509Certificate[] chain, String authType, java.net.Socket socket)
+                throws java.security.cert.CertificateException {
+            throw new java.security.cert.CertificateException(
+                    "Client certificate authentication is not supported by PkgWorkerClient");
+        }
+
+        @Override
+        public void checkServerTrusted(
+                java.security.cert.X509Certificate[] chain, String authType, java.net.Socket socket)
+                throws java.security.cert.CertificateException {
+            validateAndCaptureServerLeaf(chain, authType);
+        }
+
+        @Override
+        public void checkClientTrusted(
+                java.security.cert.X509Certificate[] chain,
+                String authType,
+                javax.net.ssl.SSLEngine engine)
+                throws java.security.cert.CertificateException {
+            throw new java.security.cert.CertificateException(
+                    "Client certificate authentication is not supported by PkgWorkerClient");
+        }
+
+        @Override
+        public void checkServerTrusted(
+                java.security.cert.X509Certificate[] chain,
+                String authType,
+                javax.net.ssl.SSLEngine engine)
+                throws java.security.cert.CertificateException {
+            validateAndCaptureServerLeaf(chain, authType);
+        }
+
+        @Override
+        public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+            return new java.security.cert.X509Certificate[0];
+        }
+    }
+
     private static HttpClient buildHttpClient(
             String baseUrl,
             String tlsMode,
@@ -214,72 +306,7 @@ public class PkgWorkerClient {
             try {
                 javax.net.ssl.TrustManager[] trustManagers =
                         new javax.net.ssl.TrustManager[] {
-                            new javax.net.ssl.X509ExtendedTrustManager() {
-                                private void capture(java.security.cert.X509Certificate[] chain)
-                                        throws java.security.cert.CertificateException {
-                                    if (chain == null || chain.length == 0) {
-                                        throw new java.security.cert.CertificateException(
-                                                "Missing peer certificate");
-                                    }
-                                    try {
-                                        byte[] digest =
-                                                java.security.MessageDigest.getInstance("SHA-256")
-                                                        .digest(chain[0].getEncoded());
-                                        observedPeerCertSha256.set(
-                                                java.util.HexFormat.of().formatHex(digest));
-                                    } catch (Exception e) {
-                                        throw new java.security.cert.CertificateException(
-                                                "Failed hashing peer certificate", e);
-                                    }
-                                }
-
-                                @Override
-                                public void checkClientTrusted(
-                                        java.security.cert.X509Certificate[] chain,
-                                        String authType) {}
-
-                                @Override
-                                public void checkServerTrusted(
-                                        java.security.cert.X509Certificate[] chain, String authType)
-                                        throws java.security.cert.CertificateException {
-                                    capture(chain);
-                                }
-
-                                @Override
-                                public void checkClientTrusted(
-                                        java.security.cert.X509Certificate[] chain,
-                                        String authType,
-                                        java.net.Socket socket) {}
-
-                                @Override
-                                public void checkServerTrusted(
-                                        java.security.cert.X509Certificate[] chain,
-                                        String authType,
-                                        java.net.Socket socket)
-                                        throws java.security.cert.CertificateException {
-                                    capture(chain);
-                                }
-
-                                @Override
-                                public void checkClientTrusted(
-                                        java.security.cert.X509Certificate[] chain,
-                                        String authType,
-                                        javax.net.ssl.SSLEngine engine) {}
-
-                                @Override
-                                public void checkServerTrusted(
-                                        java.security.cert.X509Certificate[] chain,
-                                        String authType,
-                                        javax.net.ssl.SSLEngine engine)
-                                        throws java.security.cert.CertificateException {
-                                    capture(chain);
-                                }
-
-                                @Override
-                                public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                                    return new java.security.cert.X509Certificate[0];
-                                }
-                            }
+                            new PinnedWorkerTrustManager(observedPeerCertSha256)
                         };
                 javax.net.ssl.SSLContext sslContext =
                         javax.net.ssl.SSLContext.getInstance("TLSv1.3");
@@ -796,6 +823,18 @@ public class PkgWorkerClient {
 
             HttpResponse<InputStream> resp =
                     httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            if (requireTls && "pin".equals(tlsMode) && verifiedPeerCertSha256 != null) {
+                String currentLeaf = extractLeafSha256(resp);
+                if (!verifiedPeerCertSha256.equals(currentLeaf)) {
+                    if (resp.body() != null) {
+                        resp.body().close();
+                    }
+                    throw new PkgWorkerException(
+                            "WORKER_CERT_PROOF_INVALID",
+                            "gnm-pkg-worker TLS certificate changed unexpectedly",
+                            502);
+                }
+            }
             if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
                 try (InputStream errStream = resp.body()) {
                     throw parseWorkerError(resp.statusCode(), errStream.readAllBytes());

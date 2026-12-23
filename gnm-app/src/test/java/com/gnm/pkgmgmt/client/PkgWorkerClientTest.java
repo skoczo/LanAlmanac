@@ -357,4 +357,30 @@ class PkgWorkerClientTest {
             certAndServer.close();
         }
     }
+
+    @Test
+    void pinnedWorkerTrustManagerRejectsClientAuthAndMalformedServerChains() {
+        AtomicReference<String> observed = new AtomicReference<>();
+        PkgWorkerClient.PinnedWorkerTrustManager tm =
+                new PkgWorkerClient.PinnedWorkerTrustManager(observed);
+
+        assertThrows(
+                java.security.cert.CertificateException.class,
+                () -> tm.checkClientTrusted(null, "ECDHE_ECDSA"));
+        assertThrows(
+                java.security.cert.CertificateException.class,
+                () -> tm.checkClientTrusted(null, "ECDHE_ECDSA", (java.net.Socket) null));
+        assertThrows(
+                java.security.cert.CertificateException.class,
+                () -> tm.checkClientTrusted(null, "ECDHE_ECDSA", (javax.net.ssl.SSLEngine) null));
+        assertThrows(
+                java.security.cert.CertificateException.class,
+                () -> tm.checkServerTrusted(null, "ECDHE_ECDSA"));
+        assertThrows(
+                java.security.cert.CertificateException.class,
+                () ->
+                        tm.checkServerTrusted(
+                                new java.security.cert.X509Certificate[0], "ECDHE_ECDSA"));
+        assertEquals(0, tm.getAcceptedIssuers().length);
+    }
 }

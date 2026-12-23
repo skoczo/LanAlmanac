@@ -67,10 +67,12 @@ public class UserBootstrap {
 
         if (generatedPassword.isPresent()) {
             LOG.warnf(
-                    "Created initial admin user '%s' with generated one-time bootstrap password (mustChangePassword=true): %s",
+                    "Created initial admin user '%s' with generated one-time bootstrap credential (rotation required on first login): %s",
                     username, generatedPassword.get());
         } else {
-            LOG.infof("Created initial admin user '%s' with must_change_password=true.", username);
+            LOG.infof(
+                    "Created initial admin user '%s' (rotation required on first login).",
+                    username);
         }
         return generatedPassword;
     }

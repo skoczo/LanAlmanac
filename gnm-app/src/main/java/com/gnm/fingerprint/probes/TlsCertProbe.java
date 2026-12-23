@@ -12,8 +12,8 @@ import javax.net.ssl.SSLSocketFactory;
  * SSL/TLS X.509 Certificate Common Name (CN) Probe.
  *
  * <p>Establishes a raw SSL/TLS socket connection to known HTTPS service ports (e.g. 443, 8443, 8006
- * Proxmox VE). Validates the chain against the JVM trust store and verifies the target IP
- * before using the certificate common name as a discovery hint. Priority 80.
+ * Proxmox VE). Validates the chain against the JVM trust store and verifies the target IP before
+ * using the certificate common name as a discovery hint. Priority 80.
  */
 @ApplicationScoped
 public class TlsCertProbe implements NetworkProbe {
@@ -48,7 +48,8 @@ public class TlsCertProbe implements NetworkProbe {
                 tcp.connect(new InetSocketAddress(ipAddress, port), 250);
                 tcp.setSoTimeout(250);
                 // Supply the original IP explicitly as the peer identity, not a reverse DNS name.
-                try (SSLSocket socket = (SSLSocket) factory.createSocket(tcp, ipAddress, port, true)) {
+                try (SSLSocket socket =
+                        (SSLSocket) factory.createSocket(tcp, ipAddress, port, true)) {
                     var parameters = socket.getSSLParameters();
                     parameters.setEndpointIdentificationAlgorithm("HTTPS");
                     socket.setSSLParameters(parameters);
@@ -57,7 +58,9 @@ public class TlsCertProbe implements NetworkProbe {
                     var certs = socket.getSession().getPeerCertificates();
                     if (certs.length > 0 && certs[0] instanceof X509Certificate cert) {
                         String cn = extractCommonName(cert);
-                        if (!cn.isEmpty() && !cn.contains(" ") && !cn.equalsIgnoreCase("localhost")) {
+                        if (!cn.isEmpty()
+                                && !cn.contains(" ")
+                                && !cn.equalsIgnoreCase("localhost")) {
                             context.setResolvedHostname(cn);
                             return;
                         }

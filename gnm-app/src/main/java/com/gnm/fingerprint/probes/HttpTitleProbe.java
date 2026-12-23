@@ -83,14 +83,21 @@ public class HttpTitleProbe implements NetworkProbe {
                     InputStream body = code == 200 ? conn.getInputStream() : conn.getErrorStream();
                     if (body == null) continue;
                     StringBuilder html = new StringBuilder();
-                    long readDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+                    long readDeadlineNanos =
+                            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
                     try (BufferedReader in = new BufferedReader(new InputStreamReader(body))) {
                         char[] chunk = new char[1024];
                         int n;
                         while (html.length() < MAX_HTML_CHARS
                                 && System.nanoTime() < readDeadlineNanos
-                                && (n = in.read(chunk, 0,
-                                        Math.min(chunk.length, MAX_HTML_CHARS - html.length()))) != -1) {
+                                && (n =
+                                                in.read(
+                                                        chunk,
+                                                        0,
+                                                        Math.min(
+                                                                chunk.length,
+                                                                MAX_HTML_CHARS - html.length())))
+                                        != -1) {
                             html.append(chunk, 0, n);
                         }
                     }
