@@ -1,10 +1,10 @@
 package com.gnm.fingerprint;
 
+import com.gnm.model.FingerprintVector;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import com.gnm.model.FingerprintVector;
 
 @ApplicationScoped
 public class SimilarityEngine {
@@ -28,7 +28,8 @@ public class SimilarityEngine {
         public List<String> details = new java.util.ArrayList<>();
     }
 
-    public SimilarityResult calculateSimilarity(FingerprintVector candidate, FingerprintVector historical) {
+    public SimilarityResult calculateSimilarity(
+            FingerprintVector candidate, FingerprintVector historical) {
         SimilarityResult result = new SimilarityResult();
         if (candidate == null || historical == null) {
             result.score = 0.0;
@@ -46,7 +47,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_DHCP_55;
             weightSum += W_DHCP_55;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- DHCP Option 55 matched (score: %.0f%%, weight: %.2f)", score * 100, W_DHCP_55));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- DHCP Option 55 matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_DHCP_55));
         }
 
         // 2. DHCP Option 60
@@ -55,7 +60,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_DHCP_60;
             weightSum += W_DHCP_60;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- DHCP Option 60 matched (score: %.0f%%, weight: %.2f)", score * 100, W_DHCP_60));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- DHCP Option 60 matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_DHCP_60));
         }
 
         // 3. TCP Fingerprint
@@ -64,7 +73,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_TCP;
             weightSum += W_TCP;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- TCP Fingerprint matched (score: %.0f%%, weight: %.2f)", score * 100, W_TCP));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- TCP Fingerprint matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_TCP));
         }
 
         // 4. mDNS Services (Jaccard Index)
@@ -73,7 +86,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_MDNS;
             weightSum += W_MDNS;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- mDNS Services matched (score: %.0f%%, weight: %.2f)", score * 100, W_MDNS));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- mDNS Services matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_MDNS));
         }
 
         // 5. Open Ports (Jaccard Index)
@@ -82,7 +99,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_OPEN_PORTS;
             weightSum += W_OPEN_PORTS;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- Open Ports matched (score: %.0f%%, weight: %.2f)", score * 100, W_OPEN_PORTS));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- Open Ports matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_OPEN_PORTS));
         }
 
         // 6. MAC OUI
@@ -91,7 +112,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_MAC_OUI;
             weightSum += W_MAC_OUI;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- MAC OUI matched (score: %.0f%%, weight: %.2f)", score * 100, W_MAC_OUI));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- MAC OUI matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_MAC_OUI));
         }
 
         // 7. SSH Host Keys (High signal)
@@ -101,18 +126,26 @@ public class SimilarityEngine {
             weightSum += W_SSH_KEY;
             signalCount++;
             if (score > 0) {
-                result.details.add(String.format("- SSH Host Keys matched (score: %.0f%%, weight: %.2f)", score * 100, W_SSH_KEY));
+                result.details.add(
+                        String.format(
+                                "- SSH Host Keys matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_SSH_KEY));
                 if (score > 0.5) hasHighlyUniqueSignal = true;
             }
         }
 
         // 8. HTTP Server Header
         if (hasValue(candidate.httpServerHeader) && hasValue(historical.httpServerHeader)) {
-            double score = compareStringsContains(candidate.httpServerHeader, historical.httpServerHeader);
+            double score =
+                    compareStringsContains(candidate.httpServerHeader, historical.httpServerHeader);
             weightedScoreSum += score * W_HTTP;
             weightSum += W_HTTP;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- HTTP Server Header matched (score: %.0f%%, weight: %.2f)", score * 100, W_HTTP));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- HTTP Server Header matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_HTTP));
         }
 
         // 9. TLS JA4 Signature
@@ -121,16 +154,25 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_TLS_JA4;
             weightSum += W_TLS_JA4;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- TLS JA4 Signature matched (score: %.0f%%, weight: %.2f)", score * 100, W_TLS_JA4));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- TLS JA4 Signature matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_TLS_JA4));
         }
 
         // 10. TLS Certificate Subject
         if (hasValue(candidate.tlsCertSubject) && hasValue(historical.tlsCertSubject)) {
-            double score = compareStringsContains(candidate.tlsCertSubject, historical.tlsCertSubject);
+            double score =
+                    compareStringsContains(candidate.tlsCertSubject, historical.tlsCertSubject);
             weightedScoreSum += score * W_TLS_CERT;
             weightSum += W_TLS_CERT;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- TLS Cert Subject matched (score: %.0f%%, weight: %.2f)", score * 100, W_TLS_CERT));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- TLS Cert Subject matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_TLS_CERT));
         }
 
         // 11. Hostname Similarity
@@ -147,7 +189,11 @@ public class SimilarityEngine {
             weightedScoreSum += score * W_HOSTNAME;
             weightSum += W_HOSTNAME;
             signalCount++;
-            if (score > 0) result.details.add(String.format("- Hostname matched (score: %.0f%%, weight: %.2f)", score * 100, W_HOSTNAME));
+            if (score > 0)
+                result.details.add(
+                        String.format(
+                                "- Hostname matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_HOSTNAME));
         }
 
         // 12. SSDP USN (High signal)
@@ -157,7 +203,10 @@ public class SimilarityEngine {
             weightSum += W_SSDP_USN;
             signalCount++;
             if (score > 0) {
-                result.details.add(String.format("- SSDP USN matched (score: %.0f%%, weight: %.2f)", score * 100, W_SSDP_USN));
+                result.details.add(
+                        String.format(
+                                "- SSDP USN matched (score: %.0f%%, weight: %.2f)",
+                                score * 100, W_SSDP_USN));
                 if (score > 0.5) hasHighlyUniqueSignal = true;
             }
         }
@@ -168,7 +217,8 @@ public class SimilarityEngine {
         // Security: Require at least 2 independent signals for a high-confidence merge.
         // A single matching signal (e.g. hostname alone) is easily spoofed and must NOT
         // be sufficient to exceed the merge threshold (default 0.75).
-        // Cap single-signal scores at 0.5 to force multi-factor correlation, UNLESS it's a highly unique cryptographic/hardware signal.
+        // Cap single-signal scores at 0.5 to force multi-factor correlation, UNLESS it's a highly
+        // unique cryptographic/hardware signal.
         if (signalCount < 2 && similarity > 0.5 && !hasHighlyUniqueSignal) {
             similarity = 0.5;
             result.details.add("! Score capped at 50% due to single-signal match");
@@ -205,7 +255,7 @@ public class SimilarityEngine {
         if (a == null || b == null) return 0.0;
         Set<T> setA = new HashSet<>(a);
         Set<T> setB = new HashSet<>(b);
-        
+
         Set<T> intersection = new HashSet<>(setA);
         intersection.retainAll(setB);
 

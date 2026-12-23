@@ -1,16 +1,15 @@
 package com.gnm.service;
 
+import static org.junit.jupiter.api.Assertions.*;
+
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 @QuarkusTest
 class SubnetFilterTest {
 
-    @Inject
-    SubnetFilter subnetFilter;
+    @Inject SubnetFilter subnetFilter;
 
     @Test
     void testIsIpInSubnet() {

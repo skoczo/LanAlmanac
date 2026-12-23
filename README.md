@@ -5,96 +5,180 @@
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=bugs)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
 [![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
 
-LanAlmanac is a self-hosted LAN management tool designed as a **modular monolith** with a Quarkus JAX-RS/WebSocket backend and a premium React 19 + Tailwind v4 dark-mode SPA frontend dashboard.
+LanAlmanac (formerly GreatNetworkManager) is an open-source, self-hosted LAN management and network observability platform. It is engineered as a **core modular monolith** (`gnm-app`, Java 21 / Quarkus + React 19 SPA) paired with a stateless remote execution worker (`gnm-pkg-worker`, Go 1.23+) for agentless package, vulnerability, and patch management over SSH.
 
 ---
 
 ## 🛠️ System Requirements
 
-Before running the application, make sure you have the following installed:
-* **Docker & Docker Compose** (for PostgreSQL database, TimescaleDB, and Redis)
-* **Java SDK 21** or later (LTS version)
-* **Node.js 22** or later (along with `npm`)
+* **Docker & Docker Compose v2+** (for TimescaleDB, `pkg_worker`, and test SSH nodes)
+* **Java SDK 21** (LTS; required for local backend development)
+* **Node.js 22+** and `npm` (required for local frontend development)
+* **Go 1.23+** (required if running or testing `gnm-pkg-worker` locally outside Docker)
 
 ---
 
-## 🚀 Local Development Setup (Quick Start)
+## 🚀 Local Development Setup
 
-Follow these steps to run the backend and frontend in development hot-reload modes.
-
-### Step 1: Start PostgreSQL & Redis
-GNM stores relational states in TimescaleDB (Postgres compatible) and telemetry events in Redis. Start these services in the background:
+### Step 1: Start Supporting Services
+Start TimescaleDB (PostgreSQL 16) and the SSH test lab containers:
 ```bash
 docker compose up -d
 ```
-*This starts Postgres on port `5432` and Redis on port `6379`.*
+* **PostgreSQL (TimescaleDB)**: Port `5432` (`gnm` / `gnmpassword`)
+* **Package Worker (`pkg_worker`)**: Runs on the internal `ne_lab` Docker network (`:8081`, no host port published)
+* **Test Node Lab**: `ubuntu_ne`, `centos_ne`, and `alpine_ne` SSH targets on `172.28.0.0/24`
+
+> **Tip (Local Worker):** Because `pkg_worker` in `docker-compose.yml` has no host port published, when running `gnm-app` on your host via `quarkusDev` you can run `gnm-pkg-worker` locally (`cd gnm-pkg-worker && GNM_PKG_WORKER_AUTH_SECRET=dev-only-local-pkg-worker-secret-32b! go run ./cmd/worker`) or point `GNM_PKG_WORKER_BASE_URL` at your worker instance.
 
 ### Step 2: Run Quarkus Backend in Dev Mode
-Start the Quarkus development server. Dev mode automatically recompiles Java classes on code changes, runs Flyway migrations, and hot-swaps resources:
 ```bash
-GNM_VAULT_PASSWORD=my_secure_passcode ./gradlew :gnm-app:quarkusDev
+GNM_AUTH_LOCAL_PASSWORD=devadmin GNM_VAULT_PASSWORD=my_secure_passcode ./gradlew :gnm-app:quarkusDev
 ```
-* **Vault Password**: Required for Vault initialization and unsealing. Can be set as an environment variable (`GNM_VAULT_PASSWORD`), in `gnm-app/.env`, or `gnm-app/src/main/resources/application.properties` (`%dev.gnm.vault.password`). If set in the environment, the Vault will automatically unseal on startup. If left unset, you will be prompted to enter the password manually in the GUI to unseal it.
-* **JWT Signing Keys**: On the first start, GNM will automatically generate a secure 2048-bit RSA keypair in the `./keys` folder.
-* **Database migrations**: Flyway automatically creates the tables at startup.
-* **Mock Data**: A mock data service detects an empty database and automatically seeds 7 devices, history, credentials, and 24 hours of telemetry metrics for dashboard visualization.
-* **REST API Port**: Backend will listen at `http://localhost:8080`.
+* **Admin Password**: Set `GNM_AUTH_LOCAL_PASSWORD` on first boot (if omitted, a one-time random password is generated and printed in the startup logs, with `mustChangePassword=true`).
+* **Vault Password**: Required for Credential Vault envelope encryption (AES-256-GCM + Argon2id). Can be passed via `GNM_VAULT_PASSWORD` or entered in the Web GUI.
+* **JWT Signing Keys**: Automatically generated as an RSA 2048-bit keypair in `./keys` on first boot.
+* **Database Migrations**: Flyway automatically applies migrations (`V1` through `V36`).
+* **REST API Port**: Listens at `http://localhost:8080`.
 
-### Step 3: Install & Start React Frontend
-In a new terminal window, navigate to the frontend folder, install the packages, and boot the Vite development server:
+### Step 3: Start React Frontend
+In a separate terminal:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-* **Vite Port**: The React client will listen at `http://localhost:5173`.
-* **API Proxy**: Vite is preconfigured to proxy `/api` calls directly to the Quarkus backend on port `8080`.
+* **Vite Port**: Listens at `http://localhost:5173` and proxies `/api` and `/ws` endpoints to Quarkus on port `8080`.
 
 ### Step 4: Login to the Dashboard
-Open your browser and navigate to:
-👉 **[http://localhost:5173](http://localhost:5173)**
+Open **[http://localhost:5173](http://localhost:5173)** and sign in with `admin` and the password configured in `GNM_AUTH_LOCAL_PASSWORD` (or the one-time password from the backend startup log).
 
-Authenticate using the default local credentials:
-* **Username**: `admin`
-* **Password**: `admin`
+---
+
+## 🧪 Testing, Formatting & Quality Checks
+
+### Backend (`gnm-app`)
+```bash
+# Format Java code with Spotless (required before committing backend changes)
+./gradlew spotlessApply
+
+# Compile check
+./gradlew :gnm-app:compileJava
+
+# Run a targeted test class
+./gradlew :gnm-app:test --tests "*VaultEngineTest"
+
+# Run all unit/integration tests (excluding @Tag("e2e"))
+./gradlew :gnm-app:test
+
+# Include E2E tests
+./gradlew :gnm-app:test -PincludeE2E
+
+# Run Checkstyle, PMD, and static analysis
+./gradlew detectBackendIssues
+```
+*(If your host defaults to a different JDK, prefix `./gradlew` with `JAVA_HOME=/path/to/jdk-21`.)*
+
+### Package Worker (`gnm-pkg-worker`)
+```bash
+cd gnm-pkg-worker
+go vet ./...
+go test -race -cover ./...
+```
+
+### Frontend (`frontend`)
+```bash
+cd frontend
+npm run build          # TypeScript check (tsc -b) + Vite production build
+npm run lint           # ESLint
+npm run format:check   # Prettier check (npm run format to fix)
+npm test               # Vitest unit tests
+npm run test:e2e       # Playwright E2E tests
+```
+Or from the repo root:
+```bash
+./gradlew detectFrontendIssues
+./gradlew detectAllIssues
+```
+
+### Full Stack Test Suite
+```bash
+./run_tests.sh
+```
+*(Builds container images, starts the stack, and runs the full test suite — slow; prefer targeted tests during iteration.)*
 
 ---
 
 ## 📦 Production Deployment (Docker Compose)
 
-The project includes an automated GitHub Actions CI/CD pipeline (`.github/workflows/build-and-push.yml`) that builds the Docker image and publishes it to the GitHub Container Registry (`ghcr.io`).
+Pre-built Docker images are published to GitHub Container Registry (`ghcr.io`):
+* `ghcr.io/skoczo/lanalmanac` (Quarkus core + embedded React SPA)
+* `ghcr.io/skoczo/lanalmanac-pkg-worker` (Stateless Go SSH package worker)
 
-To run the production-ready stack (with PostgreSQL, Redis, and the LanAlmanac backend/frontend):
+### 1. Prepare Environment Configuration
+Copy `.env.example` to `.env` and set required secrets (`POSTGRES_PASSWORD`, `GNM_PKG_WORKER_AUTH_SECRET` >= 32 chars, and optionally `GNM_AUTH_LOCAL_PASSWORD`, `GNM_VAULT_PASSWORD`, `GNM_HTTPS_KEYSTORE_PASSWORD`).
 
-1. Clone this repository or copy the `docker-compose.prod.yml` file to your server.
-2. Set environment variables (e.g. `ADMIN_USERNAME`, `ADMIN_PASSWORD`) in your `.env` file or export them.
-3. (Optional) Set `GNM_VAULT_PASSWORD` in your environment. **If set, the vault will auto-unseal on application startup.** If not set, you must manually unseal it via the web interface by providing the master password.
-4. Run the application (this builds the React SPA and serves it from Quarkus):
+### 2. Deploy with Docker Compose
 ```bash
 docker compose -f docker-compose.prod.yml up -d
 ```
+With `GNM_HTTPS_ENABLED=true` (the default in `docker-compose.prod.yml`), the application is served at:
+👉 **`https://<server-ip>:8787`**
 
-### Local Build Deployment
-
-If you prefer to build the image locally yourself:
+### 3. Testing Development Branch Images
+To test branch builds, set the image tags in `.env`:
 ```bash
-docker build -t lanalmanac:latest .
+GNM_APP_IMAGE=ghcr.io/skoczo/lanalmanac:dev-agentless-package-management
+GNM_PKG_WORKER_IMAGE=ghcr.io/skoczo/lanalmanac-pkg-worker:dev-agentless-package-management
 ```
-The multi-stage `Dockerfile` will:
-1. Compile the React frontend SPA into static assets.
-2. Compile and package the Quarkus backend in JVM fast-jar mode, embedding the static frontend files inside the JAR resource folder (`META-INF/resources`).
-3. Deploy the final container using the Eclipse Temurin JRE runtime.
+Then pull and restart:
+```bash
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+---
+
+## 🛡️ Agentless Package, Vulnerability & Patch Management
+
+LanAlmanac performs agentless remote package management for Linux/POSIX hosts over SSH without installing agents on managed nodes:
+* **Package Inventory**: Inspects installed packages using configurable OS profiles (`apt`, `dnf`, `apk`, `pacman`, `zypper`, custom).
+* **Vulnerability Assessment**: Correlates installed package versions with OSV.dev advisories, computing CVSS scores and severities.
+* **SBOM Export**: Exports device software bill of materials in CycloneDX 1.5 JSON format.
+* **Update Detection**: Identifies pending security and general updates.
+* **Live Patch Execution**: Streams real-time patch output over SSE with SSH host-key TOFU verification and privilege controls (`NONE`, `SUDO_NOPASSWD`, `SUDO_PASSWORD`).
+* **Automated Cron Scheduling**: Per-device automated update check and inventory refresh schedules.
+
+---
+
+## 🏗️ Building Container Images Locally
+
+```bash
+# Main application (Frontend + Quarkus Backend)
+docker build -t lanalmanac:latest .
+
+# Stateless Go package worker
+docker build -t lanalmanac-pkg-worker:latest -f gnm-pkg-worker/Dockerfile ./gnm-pkg-worker
+```
 
 ---
 
 ## 📂 Project Structure
 
-* [gnm-app/](file:///workspaces/GreatNetworkManager/gnm-app) - Java 21 Quarkus backend project
-  * `src/main/java/com/gnm/model/` - JPA active-record Panache database entities
-  * `src/main/java/com/gnm/resource/` - JAX-RS REST endpoints and WebSocket definitions
-  * `src/main/java/com/gnm/service/` - JWT key generation services and mock data seeders
-* [frontend/](file:///workspaces/GreatNetworkManager/frontend) - React 19 Vite TypeScript client
-  * `src/App.tsx` - App entry point with TanStack Router path configurations
-  * `src/lib/auth/` - Local token-based fetch clients and React session contexts
-  * `src/pages/` - UI dashboard layouts, device tables, details tabs, topology map, and vault drawers
-* [docs/](file:///workspaces/GreatNetworkManager/docs) - Architectural guidelines and specifications
+* [gnm-app/](file:///workspaces/GreatNetworkManager/gnm-app) — Java 21 Quarkus modular monolith
+  * `src/main/java/com/gnm/model/` — Panache entities (Devices, Identities, Credentials, ThreatEvents)
+  * `src/main/java/com/gnm/resource/` — JAX-RS REST endpoints and WebSocket handlers
+  * `src/main/java/com/gnm/pkgmgmt/` — Agentless package inventory, updates, vulnerability assessment, scheduling, and patch job orchestration
+  * `src/main/java/com/gnm/service/` — Core services including `VaultEngine` (AES-256-GCM + Argon2id) and `BackupService`
+  * `src/main/java/com/gnm/auth/` & `audit/` — Authentication, OIDC resolver, access control, and audit logging
+  * `src/main/java/com/gnm/discovery/` & `fingerprint/` — Passive/active network discovery and device fingerprinting
+* [gnm-pkg-worker/](file:///workspaces/GreatNetworkManager/gnm-pkg-worker) — Stateless Go 1.23+ remote execution worker
+  * `internal/auth/` — HMAC-SHA256 request authentication middleware
+  * `internal/sshclient/` — SSH client with TOFU host-key verification
+  * `internal/parsers/`, `internal/updates/`, `internal/patcher/` — Generic output parsing, update checks, and streaming patch execution
+  * `internal/httpapi/` — Versioned `v1` HTTP/NDJSON handlers and TLS 1.3 setup
+* [frontend/](file:///workspaces/GreatNetworkManager/frontend) — React 19 + Vite + TypeScript dashboard
+  * `src/pages/` — Application pages (Devices, Vulnerabilities, Topology, Settings, `OsProfilesSettingsTab.tsx`)
+  * `src/components/device/` & `src/components/packages/` — Device detail tabs, package/update/vulnerability tables, and live patch modal
+* [contracts/](file:///workspaces/GreatNetworkManager/contracts) — OpenAPI 3.1 contract (`pkg-worker-v1.openapi.yaml`)
+* [plans/](file:///workspaces/GreatNetworkManager/plans) & [docs/](file:///workspaces/GreatNetworkManager/docs) — Implementation plans, architectural specs, and progress docs

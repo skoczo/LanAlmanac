@@ -1,29 +1,29 @@
 package com.gnm.fingerprint;
 
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.gnm.fingerprint.probes.ProbeContext;
+import com.gnm.model.*;
+import com.gnm.model.enums.*;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
-import com.gnm.model.*;
-import com.gnm.model.enums.*;
-import com.gnm.fingerprint.probes.ProbeContext;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class FingerprintEngineTest {
 
-    @Inject
-    FingerprintEngine engine;
+    @Inject FingerprintEngine engine;
 
     @BeforeEach
     @Transactional
     void cleanDatabase() {
+        engine.setSkipActiveProbesForTest(true);
         // Clean out previous records to avoid test collisions
         NetworkSighting.deleteAll();
         NetworkIdentity.deleteAll();
@@ -31,6 +31,11 @@ class FingerprintEngineTest {
         PhysicalDevice.deleteAll();
         ThreatEvent.deleteAll();
         GlobalSetting.deleteAll();
+    }
+
+    @AfterEach
+    void restoreProbes() {
+        engine.setSkipActiveProbesForTest(false);
     }
 
     @Test
@@ -74,43 +79,57 @@ class FingerprintEngineTest {
         // 1. Manually create an existing device profile in the database
         //    NOTE: Setup must be in a separate committed transaction so the engine's
         //    inner transaction (saveSightingInTransaction) can see the data.
-        //    Both MACs are locally-administered (02:xx prefix) to simulate iOS/Android MAC randomization.
+        //    Both MACs are locally-administered (02:xx prefix) to simulate iOS/Android MAC
+        // randomization.
         setupRandomizedMacTestDevice(past);
 
         // 2. Simulate sighting of the same device with a NEW randomized MAC and new IP
         //    Using 02:xx prefix = locally-administered (randomized) MAC
         NetworkSighting randomizedSighting = new NetworkSighting();
         randomizedSighting.ipAddress = "192.168.1.75"; // New DHCP IP lease
-        randomizedSighting.macAddress = "02:44:55:66:77:88"; // New randomized locally-administered MAC
+        randomizedSighting.macAddress =
+                "02:44:55:66:77:88"; // New randomized locally-administered MAC
         randomizedSighting.source = "DHCP_SNIFF";
         randomizedSighting.observedAt = Instant.now();
-        randomizedSighting.rawMetadata = "{\"dhcpOption55\":\"1,3,6,15,119,252\",\"services\":[\"_airplay._tcp\",\"_raop._tcp\"]}";
+        randomizedSighting.rawMetadata =
+                "{\"dhcpOption55\":\"1,3,6,15,119,252\",\"services\":[\"_airplay._tcp\",\"_raop._tcp\"]}";
 
         // 3. Process sighting
         engine.processSighting(randomizedSighting);
 
         // 4. Assertions
         // No new device should have been created since it matched the existing one
-        assertEquals(1, PhysicalDevice.count(), "Should merge into the existing device instead of creating a new one");
-        
+        assertEquals(
+                1,
+                PhysicalDevice.count(),
+                "Should merge into the existing device instead of creating a new one");
+
         // A new identity mapping should be created (total of 2 identities for the same device)
         assertEquals(2, NetworkIdentity.count());
 
         PhysicalDevice matchedDevice = PhysicalDevice.findAll().firstResult();
         assertNotNull(matchedDevice);
-        
+
         // Check if both identities point to the same physical device ID
-        List<NetworkIdentity> identities = NetworkIdentity.list("physicalDevice.id", matchedDevice.id);
+        List<NetworkIdentity> identities =
+                NetworkIdentity.list("physicalDevice.id", matchedDevice.id);
         assertEquals(2, identities.size());
-        
-        boolean foundNewIdentity = identities.stream()
-                .anyMatch(id -> id.ipAddress.equals("192.168.1.75") && id.macAddress.equals("02:44:55:66:77:88"));
-        assertTrue(foundNewIdentity, "A new identity record should be linked to the existing device");
+
+        boolean foundNewIdentity =
+                identities.stream()
+                        .anyMatch(
+                                id ->
+                                        id.ipAddress.equals("192.168.1.75")
+                                                && id.macAddress.equals("02:44:55:66:77:88"));
+        assertTrue(
+                foundNewIdentity, "A new identity record should be linked to the existing device");
 
         // Assert current flags are updated correctly
-        NetworkIdentity oldId = NetworkIdentity.find("ipAddress = ?1", "192.168.1.50").firstResult();
-        NetworkIdentity newId = NetworkIdentity.find("ipAddress = ?1", "192.168.1.75").firstResult();
-        
+        NetworkIdentity oldId =
+                NetworkIdentity.find("ipAddress = ?1", "192.168.1.50").firstResult();
+        NetworkIdentity newId =
+                NetworkIdentity.find("ipAddress = ?1", "192.168.1.75").firstResult();
+
         assertNotNull(oldId);
         assertNotNull(newId);
         assertFalse(oldId.current, "Old identity should be marked as non-current");
@@ -138,7 +157,8 @@ class FingerprintEngineTest {
         NetworkIdentity existingIdentity = new NetworkIdentity();
         existingIdentity.physicalDevice = existingDevice;
         existingIdentity.ipAddress = "192.168.1.50";
-        existingIdentity.macAddress = "02:AA:BB:CC:11:22"; // Old locally-administered (randomized) MAC
+        existingIdentity.macAddress =
+                "02:AA:BB:CC:11:22"; // Old locally-administered (randomized) MAC
         existingIdentity.firstSeen = past;
         existingIdentity.lastSeen = past;
         existingIdentity.current = true;
@@ -203,13 +223,14 @@ class FingerprintEngineTest {
         NetworkIdentity idB = new NetworkIdentity();
         idB.physicalDevice = device;
         idB.ipAddress = "192.168.1.75";
-        idB.macAddress = "02:44:55:66:77:88"; // Different locally-administered MAC (after randomization)
+        idB.macAddress =
+                "02:44:55:66:77:88"; // Different locally-administered MAC (after randomization)
         idB.firstSeen = past;
         idB.lastSeen = past;
         idB.current = true;
         idB.persist();
 
-        return new UUID[]{idA.id, idB.id};
+        return new UUID[] {idA.id, idB.id};
     }
 
     @Test
@@ -264,23 +285,29 @@ class FingerprintEngineTest {
     @Test
     void testSpoofingRejected() {
         Instant past = Instant.now().minusSeconds(3600);
-        
+
         // 1. Set up a device with a hostname and specific fingerprint
         setupSpoofTestDevice(past);
 
-        // 2. Simulate a rogue sighting spoofing the hostname but having mismatching fingerprint options
+        // 2. Simulate a rogue sighting spoofing the hostname but having mismatching fingerprint
+        // options
         NetworkSighting spoofSighting = new NetworkSighting();
         spoofSighting.ipAddress = "192.168.1.88";
         spoofSighting.macAddress = "02:99:88:77:66:55"; // Local MAC
         spoofSighting.source = "DHCP_SNIFF";
         spoofSighting.observedAt = Instant.now();
-        spoofSighting.rawMetadata = "{\"host\":\"annas-iphone\",\"dhcpOption55\":\"99,98,97\"}"; // Mismatch Option 55
+        spoofSighting.rawMetadata =
+                "{\"host\":\"annas-iphone\",\"dhcpOption55\":\"99,98,97\"}"; // Mismatch Option 55
 
         // 3. Process sighting
         engine.processSighting(spoofSighting);
 
-        // 4. Assertions: since fingerprints mismatched, it should NOT merge (should create a new device)
-        assertEquals(2, PhysicalDevice.count(), "Spoofed hostname should not be merged due to mismatching DHCP option");
+        // 4. Assertions: since fingerprints mismatched, it should NOT merge (should create a new
+        // device)
+        assertEquals(
+                2,
+                PhysicalDevice.count(),
+                "Spoofed hostname should not be merged due to mismatching DHCP option");
     }
 
     @Transactional
@@ -317,8 +344,64 @@ class FingerprintEngineTest {
         context.setResolvedHostname("first-resolved-host");
         assertEquals("first-resolved-host", context.getResolvedHostname());
 
-        assertThrows(IllegalStateException.class, () -> {
-            context.setResolvedHostname("second-resolved-host");
-        });
+        assertThrows(
+                IllegalStateException.class,
+                () -> {
+                    context.setResolvedHostname("second-resolved-host");
+                });
+    }
+
+    @Test
+    void testEmptySignalKnownDeviceFastPathUpdatesLastSeenAndStatus() {
+        Instant past = Instant.now().minusSeconds(600);
+        UUID deviceId = setupOfflineKnownDevice(past);
+
+        NetworkSighting passiveSighting = new NetworkSighting();
+        passiveSighting.ipAddress = "192.168.1.120";
+        passiveSighting.macAddress = "AA:BB:CC:DD:EE:01";
+        passiveSighting.source = "BPF_PASSIVE";
+        passiveSighting.observedAt = Instant.now();
+        passiveSighting.rawMetadata = null;
+
+        engine.processSighting(passiveSighting);
+
+        PhysicalDevice updated = PhysicalDevice.findById(deviceId);
+        assertNotNull(updated);
+        assertEquals(DeviceStatus.ONLINE, updated.status);
+        assertTrue(updated.lastSeen.isAfter(past));
+
+        FingerprintVector vector =
+                FingerprintVector.find("physicalDevice.id = ?1", deviceId).firstResult();
+        assertNotNull(vector);
+        assertEquals("1,3,6,15", vector.dhcpOption55);
+    }
+
+    @Transactional
+    UUID setupOfflineKnownDevice(Instant past) {
+        PhysicalDevice dev = new PhysicalDevice();
+        dev.displayName = "Known Quiet Host";
+        dev.deviceType = DeviceType.SERVER;
+        dev.firstSeen = past;
+        dev.lastSeen = past;
+        dev.status = DeviceStatus.OFFLINE;
+        dev.consecutiveMissedProbes = 5;
+        dev.persist();
+
+        FingerprintVector vec = new FingerprintVector();
+        vec.physicalDevice = dev;
+        vec.dhcpOption55 = "1,3,6,15";
+        vec.capturedAt = past;
+        vec.persist();
+
+        NetworkIdentity id = new NetworkIdentity();
+        id.physicalDevice = dev;
+        id.ipAddress = "192.168.1.120";
+        id.macAddress = "AA:BB:CC:DD:EE:01";
+        id.firstSeen = past;
+        id.lastSeen = past;
+        id.current = true;
+        id.persist();
+
+        return dev.id;
     }
 }

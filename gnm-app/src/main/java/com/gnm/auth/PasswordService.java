@@ -1,18 +1,16 @@
 package com.gnm.auth;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
-import org.bouncycastle.crypto.params.Argon2Parameters;
-
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
+import org.bouncycastle.crypto.params.Argon2Parameters;
 
 /**
- * Password hashing and verification using Argon2id via Bouncy Castle.
- * Produces self-contained hash strings:
- * $argon2id$v=19$m=65536,t=3,p=1$salt$hash
+ * Password hashing and verification using Argon2id via Bouncy Castle. Produces self-contained hash
+ * strings: $argon2id$v=19$m=65536,t=3,p=1$salt$hash
  */
 @ApplicationScoped
 public class PasswordService {
@@ -22,12 +20,19 @@ public class PasswordService {
     private static final int MEMORY_KB = 65536; // 64 MB
     private static final int ITERATIONS = 3;
     private static final int PARALLELISM = 1;
+    private static final String DUMMY_HASH =
+            "$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /** Runs an Argon2id verification against a dummy hash to normalize non-existent user timing. */
+    public void verifyDummy(String plaintext) {
+        verifyPassword(plaintext != null ? plaintext : "dummy", DUMMY_HASH);
+    }
+
     /**
-     * Hash a plaintext password with a random salt using Argon2id.
-     * Returns a self-describing hash string.
+     * Hash a plaintext password with a random salt using Argon2id. Returns a self-describing hash
+     * string.
      */
     public String hashPassword(String plaintext) {
         byte[] salt = new byte[SALT_LENGTH];
@@ -38,13 +43,12 @@ public class PasswordService {
         String saltB64 = Base64.getEncoder().withoutPadding().encodeToString(salt);
         String hashB64 = Base64.getEncoder().withoutPadding().encodeToString(hash);
 
-        return String.format("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
+        return String.format(
+                "$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
                 MEMORY_KB, ITERATIONS, PARALLELISM, saltB64, hashB64);
     }
 
-    /**
-     * Verify a plaintext password against a stored Argon2id hash string.
-     */
+    /** Verify a plaintext password against a stored Argon2id hash string. */
     public boolean verifyPassword(String plaintext, String storedHash) {
         if (storedHash == null || !storedHash.startsWith("$argon2id$")) {
             return false;
@@ -74,12 +78,14 @@ public class PasswordService {
             byte[] salt = Base64.getDecoder().decode(saltB64);
             byte[] expectedHash = Base64.getDecoder().decode(expectedHashB64);
 
-            byte[] computedHash = computeArgon2(plaintext.toCharArray(), salt, memory, iterations, parallelism);
+            byte[] computedHash =
+                    computeArgon2(plaintext.toCharArray(), salt, memory, iterations, parallelism);
 
             return constantTimeEquals(expectedHash, computedHash);
         } catch (Exception e) {
             // log problem with password hashing
-            Logger.getLogger(PasswordService.class.getName()).log(Level.SEVERE, "Error verifying password", e);
+            Logger.getLogger(PasswordService.class.getName())
+                    .log(Level.SEVERE, "Error verifying password", e);
             return false;
         }
     }
@@ -88,14 +94,16 @@ public class PasswordService {
         return computeArgon2(password, salt, MEMORY_KB, ITERATIONS, PARALLELISM);
     }
 
-    private byte[] computeArgon2(char[] password, byte[] salt, int memory, int iterations, int parallelism) {
-        Argon2Parameters params = new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
-                .withVersion(Argon2Parameters.ARGON2_VERSION_13)
-                .withMemoryAsKB(memory)
-                .withIterations(iterations)
-                .withParallelism(parallelism)
-                .withSalt(salt)
-                .build();
+    private byte[] computeArgon2(
+            char[] password, byte[] salt, int memory, int iterations, int parallelism) {
+        Argon2Parameters params =
+                new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+                        .withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                        .withMemoryAsKB(memory)
+                        .withIterations(iterations)
+                        .withParallelism(parallelism)
+                        .withSalt(salt)
+                        .build();
 
         Argon2BytesGenerator generator = new Argon2BytesGenerator();
         generator.init(params);
@@ -105,9 +113,7 @@ public class PasswordService {
         return hash;
     }
 
-    /**
-     * Constant-time comparison to prevent timing attacks.
-     */
+    /** Constant-time comparison to prevent timing attacks. */
     private boolean constantTimeEquals(byte[] a, byte[] b) {
         if (a.length != b.length) {
             return false;

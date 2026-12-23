@@ -1,18 +1,16 @@
 package com.gnm.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "fingerprint_correlation_event")
 public class FingerprintCorrelationEvent extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "physical_device_id", nullable = false)
@@ -29,7 +27,8 @@ public class FingerprintCorrelationEvent extends PanacheEntityBase {
     public String hostname;
 
     @Column(name = "decision_type", nullable = false)
-    public String decisionType; // "NEW_DEVICE", "DIRECT_MATCH", "HOSTNAME_MATCH", "SIMILARITY_MATCH"
+    public String
+            decisionType; // "NEW_DEVICE", "DIRECT_MATCH", "HOSTNAME_MATCH", "SIMILARITY_MATCH"
 
     @Column(name = "confidence_score", nullable = false)
     public Double confidenceScore;

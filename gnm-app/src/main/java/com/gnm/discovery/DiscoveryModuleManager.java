@@ -1,18 +1,16 @@
 package com.gnm.discovery;
 
+import com.gnm.discovery.model.DiscoveryModuleStatus;
+import com.gnm.discovery.model.DiscoveryModuleStatus.Status;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
-import org.jboss.logging.Logger;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-
-import com.gnm.discovery.model.DiscoveryModuleStatus;
-import com.gnm.discovery.model.DiscoveryModuleStatus.Status;
+import org.jboss.logging.Logger;
 
 @ApplicationScoped
 public class DiscoveryModuleManager {
@@ -29,36 +27,40 @@ public class DiscoveryModuleManager {
     private final Map<String, DiscoveryModuleStatus> moduleStatusMap = new ConcurrentHashMap<>();
 
     @Inject
-    public DiscoveryModuleManager(Instance<ArpScanner> arpScanner, Instance<IcmpSweeper> icmpSweeper) {
+    public DiscoveryModuleManager(
+            Instance<ArpScanner> arpScanner, Instance<IcmpSweeper> icmpSweeper) {
         this.arpScanner = arpScanner;
         this.icmpSweeper = icmpSweeper;
         initDefaultModules();
     }
 
     private void initDefaultModules() {
-        moduleStatusMap.put(PASSIVE_SNIFFER_ID, new DiscoveryModuleStatus(
+        moduleStatusMap.put(
                 PASSIVE_SNIFFER_ID,
-                "Passive BPF Sniffer",
-                Status.STOPPED,
-                "Initializing passive sniffer module...",
-                true
-        ));
+                new DiscoveryModuleStatus(
+                        PASSIVE_SNIFFER_ID,
+                        "Passive BPF Sniffer",
+                        Status.STOPPED,
+                        "Initializing passive sniffer module...",
+                        true));
 
-        moduleStatusMap.put(ACTIVE_ARP_ID, new DiscoveryModuleStatus(
+        moduleStatusMap.put(
                 ACTIVE_ARP_ID,
-                "Active ARP Scanner",
-                Status.DISABLED,
-                "Module disabled by default",
-                false
-        ));
+                new DiscoveryModuleStatus(
+                        ACTIVE_ARP_ID,
+                        "Active ARP Scanner",
+                        Status.DISABLED,
+                        "Module disabled by default",
+                        false));
 
-        moduleStatusMap.put(ICMP_SWEEPER_ID, new DiscoveryModuleStatus(
+        moduleStatusMap.put(
                 ICMP_SWEEPER_ID,
-                "ICMP Sweeper",
-                Status.STOPPED,
-                "Idle — waiting for scan",
-                true
-        ));
+                new DiscoveryModuleStatus(
+                        ICMP_SWEEPER_ID,
+                        "ICMP Sweeper",
+                        Status.STOPPED,
+                        "Idle — waiting for scan",
+                        true));
     }
 
     public List<DiscoveryModuleStatus> getAllModuleStatuses() {
@@ -127,21 +129,27 @@ public class DiscoveryModuleManager {
             return false;
         }
 
-        Thread.ofVirtual().start(() -> {
-            try {
-                if (ACTIVE_ARP_ID.equals(id)) {
-                    updateStatus(id, Status.RUNNING, "Running active ARP scan on demand...");
-                    arpScanner.get().scan();
-                } else if (ICMP_SWEEPER_ID.equals(id)) {
-                    updateStatus(id, Status.RUNNING, "Running ICMP sweep on demand...");
-                    icmpSweeper.get().sweep();
-                } else if (PASSIVE_SNIFFER_ID.equals(id)) {
-                    LOG.info("Triggered refresh for passive sniffer status.");
-                }
-            } catch (Exception e) {
-                updateError(id, "Error during manual scan: " + e.getMessage());
-            }
-        });
+        Thread.ofVirtual()
+                .start(
+                        () -> {
+                            try {
+                                if (ACTIVE_ARP_ID.equals(id)) {
+                                    updateStatus(
+                                            id,
+                                            Status.RUNNING,
+                                            "Running active ARP scan on demand...");
+                                    arpScanner.get().scan();
+                                } else if (ICMP_SWEEPER_ID.equals(id)) {
+                                    updateStatus(
+                                            id, Status.RUNNING, "Running ICMP sweep on demand...");
+                                    icmpSweeper.get().sweep();
+                                } else if (PASSIVE_SNIFFER_ID.equals(id)) {
+                                    LOG.info("Triggered refresh for passive sniffer status.");
+                                }
+                            } catch (Exception e) {
+                                updateError(id, "Error during manual scan: " + e.getMessage());
+                            }
+                        });
         return true;
     }
 }

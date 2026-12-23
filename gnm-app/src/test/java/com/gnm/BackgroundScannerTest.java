@@ -1,5 +1,11 @@
 package com.gnm;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
 import com.gnm.dto.ScanProgress;
 import com.gnm.model.FingerprintVector;
 import com.gnm.model.NetworkIdentity;
@@ -9,36 +15,27 @@ import com.gnm.model.enums.ManagementState;
 import com.gnm.model.enums.PortScanState;
 import com.gnm.service.scanner.BackgroundScannerService;
 import com.gnm.service.scanner.PortScannerEngine;
-import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.InjectMock;
+import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 @QuarkusTest
 class BackgroundScannerTest extends AbstractE2ETest {
 
-    @Inject
-    BackgroundScannerService scannerService;
+    @Inject BackgroundScannerService scannerService;
 
-    @InjectMock
-    PortScannerEngine scannerEngineMock;
+    @InjectMock PortScannerEngine scannerEngineMock;
 
     @BeforeEach
     @Transactional
@@ -65,10 +62,11 @@ class BackgroundScannerTest extends AbstractE2ETest {
 
         // Mock the scanner to return 443 and 8080 after a short delay
         when(scannerEngineMock.scanPorts(Mockito.eq("192.168.1.50"), any(), anyInt()))
-                .thenAnswer(invocation -> {
-                    Thread.sleep(100);
-                    return List.of(443, 8080);
-                });
+                .thenAnswer(
+                        invocation -> {
+                            Thread.sleep(100);
+                            return List.of(443, 8080);
+                        });
 
         // Verify initial state
         PhysicalDevice initial = PhysicalDevice.findById(deviceId);
@@ -76,16 +74,19 @@ class BackgroundScannerTest extends AbstractE2ETest {
 
         // When: We enqueue and process the device
         scannerService.enqueueDevice(deviceId);
-        
+
         // Let the background thread pick it up and commit the SCAN_IN_PROGRESS transaction
-        Thread.sleep(100); 
-        
-        PhysicalDevice inProgress = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> {
-            PhysicalDevice.getEntityManager().clear();
-            return PhysicalDevice.findById(deviceId);
-        });
+        Thread.sleep(100);
+
+        PhysicalDevice inProgress =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () -> {
+                                    PhysicalDevice.getEntityManager().clear();
+                                    return PhysicalDevice.findById(deviceId);
+                                });
         assertEquals(PortScanState.SCAN_IN_PROGRESS, inProgress.portScanState);
-        
+
         // Wait for scan to finish
         for (int i = 0; i < 20; i++) {
             if (scannerService.getProgress().activeScans == 0) {
@@ -95,14 +96,17 @@ class BackgroundScannerTest extends AbstractE2ETest {
         }
 
         // Then: Device is fully scanned and ports are merged (80 + 443 + 8080)
-        PhysicalDevice finished = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> {
-            PhysicalDevice.getEntityManager().clear();
-            PhysicalDevice d = PhysicalDevice.findById(deviceId);
-            org.hibernate.Hibernate.initialize(d.fingerprints);
-            return d;
-        });
+        PhysicalDevice finished =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () -> {
+                                    PhysicalDevice.getEntityManager().clear();
+                                    PhysicalDevice d = PhysicalDevice.findById(deviceId);
+                                    org.hibernate.Hibernate.initialize(d.fingerprints);
+                                    return d;
+                                });
         assertEquals(PortScanState.FULLY_SCANNED, finished.portScanState);
-        
+
         FingerprintVector vector = finished.fingerprints.iterator().next();
         assertNotNull(vector.openPorts);
         assertTrue(vector.openPorts.containsAll(List.of(80, 443, 8080)));
@@ -124,16 +128,17 @@ class BackgroundScannerTest extends AbstractE2ETest {
 
         // Mock the scanner to take 2000ms and track concurrency
         when(scannerEngineMock.scanPorts(anyString(), any(), anyInt()))
-                .thenAnswer(invocation -> {
-                    int current = concurrentScans.incrementAndGet();
-                    if (current > maxConcurrentScans.get()) {
-                        maxConcurrentScans.set(current);
-                    }
-                    Thread.sleep(2000); // 2 seconds so we can definitely catch it
-                    concurrentScans.decrementAndGet();
-                    latch.countDown();
-                    return List.of(22);
-                });
+                .thenAnswer(
+                        invocation -> {
+                            int current = concurrentScans.incrementAndGet();
+                            if (current > maxConcurrentScans.get()) {
+                                maxConcurrentScans.set(current);
+                            }
+                            Thread.sleep(2000); // 2 seconds so we can definitely catch it
+                            concurrentScans.decrementAndGet();
+                            latch.countDown();
+                            return List.of(22);
+                        });
 
         // When: We enqueue all 5
         scannerService.enqueueDevice(d1);
@@ -149,17 +154,17 @@ class BackgroundScannerTest extends AbstractE2ETest {
             }
             Thread.sleep(100);
         }
-        
+
         ScanProgress progress = scannerService.getProgress();
-        
+
         // Then: Concurrency should be exactly 2 (MAX_CONCURRENT_SCANS limit)
         assertTrue(progress.activeScans <= 2, "Active scans should be limited to 2");
         assertTrue(progress.activeScans > 0, "Should have active scans");
-        
+
         // Wait for all to finish scanning (could take 2s * 3 batches = 6s)
         boolean finishedInTime = latch.await(10, TimeUnit.SECONDS);
         assertTrue(finishedInTime, "Scans did not finish within 10 seconds");
-        
+
         // Wait for activeScans to clear completely
         for (int i = 0; i < 20; i++) {
             if (scannerService.getProgress().activeScans == 0) {
@@ -169,7 +174,7 @@ class BackgroundScannerTest extends AbstractE2ETest {
         }
 
         assertEquals(2, maxConcurrentScans.get(), "Concurrency should never exceed 2");
-        
+
         ScanProgress finalProgress = scannerService.getProgress();
         assertEquals(0, finalProgress.activeScans);
         assertEquals(0, finalProgress.queuedDevices);
@@ -194,7 +199,7 @@ class BackgroundScannerTest extends AbstractE2ETest {
         id.lastSeen = Instant.now();
         id.persistAndFlush();
         device.identities.add(id);
-        
+
         long count = com.gnm.model.NetworkIdentity.count();
         System.out.println("NetworkIdentities in DB: " + count);
 
@@ -231,10 +236,13 @@ class BackgroundScannerTest extends AbstractE2ETest {
         Thread.sleep(200);
 
         // Then: Device scan state should be PENDING (skipped because it's offline)
-        PhysicalDevice finished = io.quarkus.narayana.jta.QuarkusTransaction.requiringNew().call(() -> {
-            PhysicalDevice.getEntityManager().clear();
-            return PhysicalDevice.findById(deviceId);
-        });
+        PhysicalDevice finished =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () -> {
+                                    PhysicalDevice.getEntityManager().clear();
+                                    return PhysicalDevice.findById(deviceId);
+                                });
         assertEquals(PortScanState.PENDING, finished.portScanState);
         assertEquals(0, scannerService.getProgress().activeScans);
     }

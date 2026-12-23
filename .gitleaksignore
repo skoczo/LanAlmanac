@@ -1,0 +1,9 @@
+# Confirmed false positives:
+# 1. Runtime RSA keypair PEM header/footer string concatenation in KeyGeneratorService.java (no static key material)
+82a9d4069ef3dc4de6ea1eb857e0bfff6ef0673b:gnm-app/src/main/java/com/gnm/service/KeyGeneratorService.java:private-key:45
+
+# 2-5. Dummy 32-char sequential hex test fixture ("0123456789abcdef0123456789abcdef") used only in %test profile and unit tests
+61610fbe05f8274ec9487f6d1f43287470baa0cd:gnm-app/src/main/resources/application.properties:generic-api-key:73
+61610fbe05f8274ec9487f6d1f43287470baa0cd:gnm-app/src/test/java/com/gnm/pkgmgmt/client/PkgWorkerClientTest.java:generic-api-key:38
+9a252fb02a18d616a69f7bd177fdea81d85f66be:gnm-pkg-worker/internal/httpapi/health_test.go:generic-api-key:14
+9a252fb02a18d616a69f7bd177fdea81d85f66be:gnm-pkg-worker/internal/auth/hmac_test.go:generic-api-key:14

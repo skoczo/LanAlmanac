@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Activity, Radio, Target, CheckCircle2, XCircle } from 'lucide-react'
+import { useAuth } from '../../lib/auth/auth-context'
 
 export interface DiscoveryActivityEvent {
   type: string
@@ -11,51 +12,89 @@ export interface DiscoveryActivityEvent {
 }
 
 export const LiveDiscoveryFeed: React.FC = () => {
+  const { apiClient } = useAuth()
   const [events, setEvents] = useState<DiscoveryActivityEvent[]>([])
 
   useEffect(() => {
-    const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/events`
-    const ws = new WebSocket(wsUrl)
+    let ws: WebSocket | undefined
+    let cancelled = false
 
-    ws.onmessage = (event) => {
+    const connect = async () => {
       try {
-        const data = JSON.parse(event.data)
-        // PASSIVE_HEARTBEAT events come from the BPF sniffer on every network packet
-        // and produce too much noise — filter them out entirely.
-        if (data.type === 'ACTIVITY' && data.action !== 'PASSIVE_HEARTBEAT') {
-          setEvents((prev) => [data, ...prev].slice(0, 50)) // Keep last 50 events
+        const { ticket } = await apiClient<{ ticket: string }>('/api/auth/ticket', {
+          method: 'POST',
+          body: JSON.stringify({ purpose: 'ws-events', resourceId: null }),
+        })
+        if (cancelled) return
+
+        const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/events?ticket=${encodeURIComponent(ticket)}`
+        ws = new WebSocket(wsUrl)
+
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data)
+            if (data.type === 'ACTIVITY') {
+              setEvents((prev) => [data, ...prev].slice(0, 50)) // Keep last 50 events
+            } else if (data.type === 'NEW_DEVICE' || data.type === 'STATUS_CHANGE') {
+              const mapped: DiscoveryActivityEvent = {
+                type: data.type,
+                action: data.type,
+                ipAddress: data.ipAddress || '',
+                displayName: data.displayName,
+                details:
+                  data.type === 'NEW_DEVICE'
+                    ? 'New device discovered'
+                    : `Device is now ${data.status}`,
+                timestamp: data.timestamp || new Date().toISOString(),
+              }
+              setEvents((prev) => [mapped, ...prev].slice(0, 50))
+            }
+          } catch (err) {
+            console.error('Failed to parse websocket message', err)
+          }
         }
       } catch (err) {
-        console.error('Failed to parse websocket message', err)
+        console.error('Failed to obtain discovery feed WebSocket ticket', err)
       }
     }
 
+    void connect()
+
     return () => {
-      ws.close()
+      cancelled = true
+      if (ws) ws.close()
     }
-  }, [])
+  }, [apiClient])
 
   const getActionIcon = (action: string, details: string) => {
     if (action === 'TARGETED_SCAN_RESULT' && details.includes('Did not respond')) {
-        return <XCircle className="w-4 h-4 text-red-400" />
+      return <XCircle className="w-4 h-4 text-red-400" />
     }
     switch (action) {
-      case 'PASSIVE_HEARTBEAT': return <Activity className="w-4 h-4 text-cyan-400" />
-      case 'TARGETED_SCAN': return <Target className="w-4 h-4 text-amber-400" />
-      case 'TARGETED_SCAN_RESULT': return <CheckCircle2 className="w-4 h-4 text-green-400" />
-      default: return <Radio className="w-4 h-4 text-slate-400" />
+      case 'PASSIVE_HEARTBEAT':
+        return <Activity className="w-4 h-4 text-cyan-400" />
+      case 'TARGETED_SCAN':
+        return <Target className="w-4 h-4 text-amber-400" />
+      case 'TARGETED_SCAN_RESULT':
+        return <CheckCircle2 className="w-4 h-4 text-green-400" />
+      default:
+        return <Radio className="w-4 h-4 text-slate-400" />
     }
   }
 
   const getActionColor = (action: string, details: string) => {
     if (action === 'TARGETED_SCAN_RESULT' && details.includes('Did not respond')) {
-        return 'bg-red-500/10 border-red-500/20'
+      return 'bg-red-500/10 border-red-500/20'
     }
     switch (action) {
-      case 'PASSIVE_HEARTBEAT': return 'bg-cyan-500/10 border-cyan-500/20'
-      case 'TARGETED_SCAN': return 'bg-amber-500/10 border-amber-500/20'
-      case 'TARGETED_SCAN_RESULT': return 'bg-green-500/10 border-green-500/20'
-      default: return 'bg-slate-500/10 border-slate-500/20'
+      case 'PASSIVE_HEARTBEAT':
+        return 'bg-cyan-500/10 border-cyan-500/20'
+      case 'TARGETED_SCAN':
+        return 'bg-amber-500/10 border-amber-500/20'
+      case 'TARGETED_SCAN_RESULT':
+        return 'bg-green-500/10 border-green-500/20'
+      default:
+        return 'bg-slate-500/10 border-slate-500/20'
     }
   }
 
@@ -68,7 +107,7 @@ export const LiveDiscoveryFeed: React.FC = () => {
         </h3>
         <span className="text-xs text-slate-500">{events.length} events</span>
       </div>
-      
+
       <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
         {events.length === 0 ? (
           <div className="h-full flex items-center justify-center text-xs text-slate-500 italic">
@@ -76,13 +115,11 @@ export const LiveDiscoveryFeed: React.FC = () => {
           </div>
         ) : (
           events.map((ev, i) => (
-            <div 
-              key={i} 
+            <div
+              key={i}
               className={`flex items-start gap-3 p-2 rounded-lg border ${getActionColor(ev.action, ev.details)} transition-all animate-in fade-in slide-in-from-top-2 duration-300`}
             >
-              <div className="mt-0.5">
-                {getActionIcon(ev.action, ev.details)}
-              </div>
+              <div className="mt-0.5">{getActionIcon(ev.action, ev.details)}</div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-mono text-slate-200">

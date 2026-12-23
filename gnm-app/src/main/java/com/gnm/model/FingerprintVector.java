@@ -1,22 +1,18 @@
 package com.gnm.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.*;
 import java.time.Instant;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
-import com.fasterxml.jackson.annotation.JsonIgnore;
 
 @Entity
 @Table(name = "fingerprint_vector")
 public class FingerprintVector extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "physical_device_id", nullable = false)
@@ -35,8 +31,8 @@ public class FingerprintVector extends PanacheEntityBase {
     @Column(name = "tcp_fingerprint")
     public String tcpFingerprint;
 
-    @Column(name = "mdns_services")
-    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "mdns_services", columnDefinition = "text[]")
+    @Convert(converter = com.gnm.model.converter.StringListToArrayConverter.class)
     public List<String> mdnsServices;
 
     @Column(name = "ssdp_usn")
@@ -46,7 +42,9 @@ public class FingerprintVector extends PanacheEntityBase {
     public String httpServerHeader;
 
     @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "fingerprint_vector_ssh_keys", joinColumns = @JoinColumn(name = "fingerprint_vector_id"))
+    @CollectionTable(
+            name = "fingerprint_vector_ssh_keys",
+            joinColumns = @JoinColumn(name = "fingerprint_vector_id"))
     @Column(name = "ssh_host_key")
     public List<String> sshHostKeys = new ArrayList<>();
 
@@ -56,8 +54,8 @@ public class FingerprintVector extends PanacheEntityBase {
     @Column(name = "tls_cert_subject")
     public String tlsCertSubject;
 
-    @Column(name = "open_ports")
-    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "open_ports", columnDefinition = "integer[]")
+    @Convert(converter = com.gnm.model.converter.IntegerListToArrayConverter.class)
     public List<Integer> openPorts;
 
     @Column(name = "mac_oui")

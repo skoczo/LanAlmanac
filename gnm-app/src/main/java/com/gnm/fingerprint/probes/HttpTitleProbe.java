@@ -1,33 +1,45 @@
 package com.gnm.fingerprint.probes;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import org.jboss.logging.Logger;
-import java.net.URL;
-import java.net.URI;
-import java.net.HttpURLConnection;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
-import java.security.cert.X509Certificate;
-import java.security.SecureRandom;
-import java.util.List;
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import org.jboss.logging.Logger;
 
 /**
  * Web Interface HTML {@code <title>} Extraction Probe.
- * <p>
- * Connects over HTTP/HTTPS to common administrative web management ports (80, 8080, 8000, 8123 Home Assistant, 443, 8443, 8006 Proxmox).
- * Reads response payload (handling 200 OK, 401 Unauthorized, and 403 Forbidden pages).
- * Extracts the HTML {@code <title>} tag content using regex and assigns non-generic page titles as the target hostname.
- * Priority 90.
+ *
+ * <p>Connects over HTTP/HTTPS to common administrative web management ports (80, 8080, 8000, 8123
+ * Home Assistant, 443, 8443, 8006 Proxmox). Reads response payload (handling 200 OK, 401
+ * Unauthorized, and 403 Forbidden pages). Extracts a bounded HTML {@code <title>} as a device
+ * discovery hint. HTTPS uses the JVM trust store and hostname verification. Priority 90.
  */
 @ApplicationScoped
 public class HttpTitleProbe implements NetworkProbe {
     private static final Logger LOG = Logger.getLogger(HttpTitleProbe.class);
+    private static final int MAX_HTML_CHARS = 8192;
+
+    static String extractTitle(String html) {
+        int open = indexOfTag(html, "<title>", 0);
+        if (open < 0) return "";
+        int start = open + "<title>".length();
+        int end = indexOfTag(html, "</title>", start);
+        return end < 0 ? "" : html.substring(start, end).trim();
+    }
+
+    private static int indexOfTag(String html, String tag, int from) {
+        // Search for fixed-length literals without backtracking on incomplete titles.
+        for (int i = from; i <= html.length() - tag.length(); i++) {
+            if (html.regionMatches(true, i, tag, 0, tag.length())) return i;
+        }
+        return -1;
+    }
 
     @Override
     public int getTimeoutMs() {
@@ -45,76 +57,66 @@ public class HttpTitleProbe implements NetworkProbe {
 
         for (int port : httpPorts) {
             // Skip ports not present in open ports list if port scan results are populated
-            if (!context.getOpenPorts().isEmpty() && !context.getOpenPorts().contains(port)) continue;
+            if (!context.getOpenPorts().isEmpty() && !context.getOpenPorts().contains(port))
+                continue;
+            HttpURLConnection conn = null;
             try {
                 boolean https = port == 443 || port == 8443 || port == 8006;
                 String protocol = https ? "https" : "http";
-                URL url = new URI(protocol + "://" + context.getIpAddress() + ":" + port + "/").toURL();
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                
-                // Configure trust-all SSL context and permissive hostname verifier for HTTPS ports
-                if (https && conn instanceof HttpsURLConnection) {
-                    HttpsURLConnection httpsConn = (HttpsURLConnection) conn;
-                    TrustManager[] trustAllCerts = new TrustManager[] {
-                        new X509TrustManager() {
-                            @Override
-                            public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-                            @Override
-                            public void checkClientTrusted(X509Certificate[] certs, String authType) {}
-                            @Override
-                            public void checkServerTrusted(X509Certificate[] certs, String authType) {}
-                        }
-                    };
-                    SSLContext sc = SSLContext.getInstance("TLS");
-                    sc.init(null, trustAllCerts, new SecureRandom());
-                    httpsConn.setSSLSocketFactory(sc.getSocketFactory());
-                    httpsConn.setHostnameVerifier((hostname, session) -> true);
-                }
-                
+                URL url =
+                        new URI(protocol + "://" + context.getIpAddress() + ":" + port + "/")
+                                .toURL();
+                conn = (HttpURLConnection) url.openConnection();
+
+                // Keep discovery scoped to the selected endpoint.
+                conn.setInstanceFollowRedirects(false);
                 conn.setConnectTimeout(500);
                 conn.setReadTimeout(500);
                 conn.setRequestMethod("GET");
                 conn.setRequestProperty("User-Agent", "GNM-Scanner/1.0");
                 conn.connect();
-                
+
                 int code = conn.getResponseCode();
-                // Process HTTP response body even on 401/403 status pages as they often contain application title
+                // Process HTTP response body even on 401/403 status pages as they often contain
+                // application title
                 if (code == 200 || code == 401 || code == 403) {
+                    InputStream body = code == 200 ? conn.getInputStream() : conn.getErrorStream();
+                    if (body == null) continue;
                     StringBuilder html = new StringBuilder();
-                    try (BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
-                        String inputLine;
-                        while ((inputLine = in.readLine()) != null) {
-                            html.append(inputLine);
-                            if (html.length() > 8192) break; // Limit reading to first 8KB
-                        }
-                    } catch (Exception e) {
-                        try (BufferedReader err = new BufferedReader(new InputStreamReader(conn.getErrorStream()))) {
-                            String inputLine;
-                            while ((inputLine = err.readLine()) != null) {
-                                html.append(inputLine);
-                                if (html.length() > 8192) break;
-                            }
-                        } catch (Exception errEx) {
-                            LOG.debug("Could not read HTTP error stream", errEx);
+                    long readDeadlineNanos =
+                            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1500);
+                    try (BufferedReader in = new BufferedReader(new InputStreamReader(body))) {
+                        char[] chunk = new char[1024];
+                        int n;
+                        while (html.length() < MAX_HTML_CHARS
+                                && System.nanoTime() < readDeadlineNanos
+                                && (n =
+                                                in.read(
+                                                        chunk,
+                                                        0,
+                                                        Math.min(
+                                                                chunk.length,
+                                                                MAX_HTML_CHARS - html.length())))
+                                        != -1) {
+                            html.append(chunk, 0, n);
                         }
                     }
-                    
-                    // Match HTML <title> tag
-                    Matcher m = Pattern.compile("<title>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html.toString());
-                    if (m.find()) {
-                        String title = m.group(1).trim();
-                        // Ignore generic application titles
-                        if (!title.isEmpty() && !title.equalsIgnoreCase("LanAlmanac") && !title.toLowerCase().contains("network manager")) {
-                            context.setResolvedHostname(title);
-                            return;
-                        }
+
+                    String title = extractTitle(html.toString());
+                    if (!title.isEmpty()
+                            && !title.equalsIgnoreCase("LanAlmanac")
+                            && !title.toLowerCase(Locale.ROOT).contains("network manager")) {
+                        context.setResolvedHostname(title);
+                        return;
                     }
                 }
             } catch (Exception e) {
                 LOG.debug("HTTP probe failed on port " + port, e);
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
             }
         }
     }
-
 }
-

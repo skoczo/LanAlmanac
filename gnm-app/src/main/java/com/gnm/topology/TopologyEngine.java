@@ -9,6 +9,8 @@ import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import java.util.List;
+import java.util.Optional;
 import org.jboss.logging.Logger;
 import org.snmp4j.CommunityTarget;
 import org.snmp4j.PDU;
@@ -18,9 +20,6 @@ import org.snmp4j.event.ResponseEvent;
 import org.snmp4j.mp.SnmpConstants;
 import org.snmp4j.smi.*;
 import org.snmp4j.transport.DefaultUdpTransportMapping;
-
-import java.util.List;
-import java.util.Optional;
 
 @ApplicationScoped
 public class TopologyEngine {
@@ -32,10 +31,18 @@ public class TopologyEngine {
     // Standard LLDP MIB for Remote System Name: lldpRemSysName
     private static final OID LLDP_REM_SYS_NAME = new OID("1.0.8802.1.1.2.1.4.1.1.9");
 
-    @Scheduled(every = "5m", identity = "topology-scan-job")
+    @org.eclipse.microprofile.config.inject.ConfigProperty(
+            name = "gnm.topology.enabled",
+            defaultValue = "true")
+    boolean topologyEnabled = true;
+
+    @Scheduled(
+            every = "5m",
+            identity = "topology-scan-job",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     @Transactional
     public void runTopologyScan() {
-        if (io.quarkus.runtime.LaunchMode.current() == io.quarkus.runtime.LaunchMode.TEST) {
+        if (!topologyEnabled) {
             return;
         }
         LOG.info("Starting scheduled Topology Scan (LLDP/CDP/ARP)");
@@ -45,8 +52,9 @@ public class TopologyEngine {
             return;
         }
 
-        List<PhysicalDevice> managedDevices = PhysicalDevice.list("managementState", ManagementState.MANAGED);
-        
+        List<PhysicalDevice> managedDevices =
+                PhysicalDevice.list("managementState", ManagementState.MANAGED);
+
         for (PhysicalDevice device : managedDevices) {
             // Only query switches and routers for LLDP data
             if (device.deviceType == DeviceType.SWITCH || device.deviceType == DeviceType.ROUTER) {
@@ -57,9 +65,10 @@ public class TopologyEngine {
 
     private void pollDeviceTopology(PhysicalDevice device) {
         // Find SNMP credential for this device
-        Optional<Credential> snmpCredOpt = device.credentials.stream()
-                .filter(c -> c.credentialType == com.gnm.model.enums.CredentialType.SNMP)
-                .findFirst();
+        Optional<Credential> snmpCredOpt =
+                device.credentials.stream()
+                        .filter(c -> c.credentialType == com.gnm.model.enums.CredentialType.SNMP)
+                        .findFirst();
 
         if (snmpCredOpt.isEmpty()) {
             return;
@@ -67,8 +76,10 @@ public class TopologyEngine {
 
         Credential cred = snmpCredOpt.get();
         byte[] decryptedBytes = vaultEngine.decrypt(cred.encryptedPayload, cred.noncePayload);
-        String communityString = new String(decryptedBytes, java.nio.charset.StandardCharsets.UTF_8);
-        if (communityString == null) return;
+        if (decryptedBytes == null || decryptedBytes.length == 0) return;
+        String communityString =
+                new String(decryptedBytes, java.nio.charset.StandardCharsets.UTF_8);
+        if (communityString.isBlank()) return;
 
         // Try to find the active IP address for this device
         String ipAddress = null;
@@ -81,7 +92,7 @@ public class TopologyEngine {
         LOG.info("Polling topology data for " + device.displayName + " at " + ipAddress);
 
         try (TransportMapping<? extends Address> transport = new DefaultUdpTransportMapping();
-             Snmp snmp = new Snmp(transport)) {
+                Snmp snmp = new Snmp(transport)) {
             transport.listen();
 
             Address targetAddress = GenericAddress.parse("udp:" + ipAddress + "/161");
@@ -105,15 +116,19 @@ public class TopologyEngine {
                     for (VariableBinding vb : response.getVariableBindings()) {
                         if (vb.getOid().startsWith(LLDP_REM_SYS_NAME)) {
                             String remoteSysName = vb.getVariable().toString();
-                            LOG.info("Discovered LLDP Neighbor on " + device.displayName + ": " + remoteSysName);
-                            
-                            // Link resolution logic goes here (find PhysicalDevice with matching hostname and create NetworkLink)
+                            LOG.info(
+                                    "Discovered LLDP Neighbor on "
+                                            + device.displayName
+                                            + ": "
+                                            + remoteSysName);
+
+                            // Link resolution logic goes here (find PhysicalDevice with matching
+                            // hostname and create NetworkLink)
                             // This is left as a stub for the topology mapping engine
                         }
                     }
                 }
             }
-            snmp.close();
         } catch (Exception e) {
             LOG.error("Failed SNMP poll for device " + device.displayName, e);
         }

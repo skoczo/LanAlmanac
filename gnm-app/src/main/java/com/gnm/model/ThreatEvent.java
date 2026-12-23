@@ -9,9 +9,7 @@ import java.util.UUID;
 @Table(name = "threat_event")
 public class ThreatEvent extends PanacheEntityBase {
 
-    @Id
-    @GeneratedValue
-    public UUID id;
+    @Id @GeneratedValue public UUID id;
 
     @Column(name = "severity")
     public String severity; // e.g. HIGH, MEDIUM, LOW

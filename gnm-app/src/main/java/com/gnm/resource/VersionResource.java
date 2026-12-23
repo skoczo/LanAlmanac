@@ -1,14 +1,14 @@
 package com.gnm.resource;
 
+import jakarta.annotation.security.PermitAll;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
-
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 @Path("/api/version")
 @Produces(MediaType.APPLICATION_JSON)
@@ -21,6 +21,7 @@ public class VersionResource {
     String appName;
 
     @GET
+    @PermitAll
     public Map<String, Object> getVersion() {
         Map<String, Object> response = new HashMap<>();
         response.put("name", appName);

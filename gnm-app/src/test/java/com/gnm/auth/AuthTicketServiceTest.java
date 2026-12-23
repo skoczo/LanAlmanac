@@ -24,19 +24,15 @@ class AuthTicketServiceTest {
 
     @Test
     void testIssueAndConsumeSuccess() {
-        AuthTicket issued = ticketService.issue(
-                "alice",
-                Set.of("gnm-admin"),
-                AuthTicket.PURPOSE_WS_TERMINAL,
-                "device-123");
+        AuthTicket issued =
+                ticketService.issue(
+                        "alice", Set.of("gnm-admin"), AuthTicket.PURPOSE_WS_TERMINAL, "device-123");
 
         assertNotNull(issued.token());
         assertTrue(issued.token().length() >= 40);
 
-        Optional<AuthTicket> consumed = ticketService.consume(
-                issued.token(),
-                AuthTicket.PURPOSE_WS_TERMINAL,
-                "device-123");
+        Optional<AuthTicket> consumed =
+                ticketService.consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, "device-123");
 
         assertTrue(consumed.isPresent());
         assertEquals("alice", consumed.get().username());
@@ -46,51 +42,70 @@ class AuthTicketServiceTest {
 
     @Test
     void testDoubleConsumeRejected() {
-        AuthTicket issued = ticketService.issue(
-                "alice",
-                Set.of("gnm-admin"),
-                AuthTicket.PURPOSE_SSE_UPDATE,
-                "device-123");
+        AuthTicket issued =
+                ticketService.issue(
+                        "alice", Set.of("gnm-admin"), AuthTicket.PURPOSE_SSE_UPDATE, "device-123");
 
-        assertTrue(ticketService.consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123").isPresent());
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123").isPresent());
+        assertTrue(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123")
+                        .isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123")
+                        .isPresent());
     }
 
     @Test
     void testWrongPurposeRejectedAndConsumed() {
-        AuthTicket issued = ticketService.issue(
-                "alice",
-                Set.of("gnm-admin"),
-                AuthTicket.PURPOSE_WS_EVENTS,
-                null);
+        AuthTicket issued =
+                ticketService.issue(
+                        "alice", Set.of("gnm-admin"), AuthTicket.PURPOSE_WS_EVENTS, null);
 
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, null).isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, null)
+                        .isPresent());
         // Even after a mismatched attempt, the single-use ticket must be burned
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_WS_EVENTS, null).isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_WS_EVENTS, null)
+                        .isPresent());
     }
 
     @Test
     void testWrongResourceIdRejectedAndConsumed() {
-        AuthTicket issued = ticketService.issue(
-                "alice",
-                Set.of("gnm-operator"),
-                AuthTicket.PURPOSE_WS_TERMINAL,
-                "device-aaa");
+        AuthTicket issued =
+                ticketService.issue(
+                        "alice",
+                        Set.of("gnm-operator"),
+                        AuthTicket.PURPOSE_WS_TERMINAL,
+                        "device-aaa");
 
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, "device-bbb").isPresent());
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, "device-aaa").isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, "device-bbb")
+                        .isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_WS_TERMINAL, "device-aaa")
+                        .isPresent());
     }
 
     @Test
     void testExpiredTicketRejected() {
-        AuthTicket issued = ticketService.issue(
-                "alice",
-                Set.of("gnm-admin"),
-                AuthTicket.PURPOSE_SSE_UPDATE,
-                "device-123",
-                Duration.ofMillis(-10));
+        AuthTicket issued =
+                ticketService.issue(
+                        "alice",
+                        Set.of("gnm-admin"),
+                        AuthTicket.PURPOSE_SSE_UPDATE,
+                        "device-123",
+                        Duration.ofMillis(-10));
 
-        assertFalse(ticketService.consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123").isPresent());
+        assertFalse(
+                ticketService
+                        .consume(issued.token(), AuthTicket.PURPOSE_SSE_UPDATE, "device-123")
+                        .isPresent());
     }
 
     @Test
@@ -115,9 +130,13 @@ class AuthTicketServiceTest {
 
     @Test
     void testInvalidArgumentsThrow() {
-        assertThrows(IllegalArgumentException.class, () ->
-                ticketService.issue("", Set.of("gnm-admin"), AuthTicket.PURPOSE_WS_EVENTS, null));
-        assertThrows(IllegalArgumentException.class, () ->
-                ticketService.issue("alice", Set.of("gnm-admin"), "unknown-purpose", null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        ticketService.issue(
+                                "", Set.of("gnm-admin"), AuthTicket.PURPOSE_WS_EVENTS, null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ticketService.issue("alice", Set.of("gnm-admin"), "unknown-purpose", null));
     }
 }

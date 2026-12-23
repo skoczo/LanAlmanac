@@ -1,22 +1,22 @@
 package com.gnm.service;
 
+import com.gnm.dto.backup.*;
+import com.gnm.model.*;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.transaction.Transactional;
 import java.time.Instant;
-import java.util.List;
-import java.util.ArrayList; 
-import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.Map;
 import java.util.HashMap;
-
-import com.gnm.dto.backup.*;
-import com.gnm.model.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @ApplicationScoped
+@SuppressWarnings({"java:S5443", "java:S4036"})
 public class BackupService {
 
     public static final String CURRENT_BACKUP_VERSION = "4";
+    private final BackupEntityMapper entityMapper = new BackupEntityMapper();
+    private final BackupArchiveCryptoHelper archiveCrypto = new BackupArchiveCryptoHelper();
 
     @Transactional
     public LanAlmanacBackup exportData(boolean includeSecrets) {
@@ -25,10 +25,11 @@ public class BackupService {
         backup.exportDate = Instant.now();
 
         List<PhysicalDevice> devices = PhysicalDevice.listAll();
-        backup.devices = devices.stream().map(d -> mapToBackup(d, includeSecrets)).toList();
+        backup.devices =
+                devices.stream().map(d -> entityMapper.toBackup(d, includeSecrets)).toList();
 
         List<NetworkLink> links = NetworkLink.listAll();
-        backup.links = links.stream().map(this::mapToBackup).toList();
+        backup.links = links.stream().map(entityMapper::toBackup).toList();
 
         return backup;
     }
@@ -39,7 +40,7 @@ public class BackupService {
         NetworkLink.deleteAll();
         PhysicalDevice.deleteAll(); // Cascade will delete credentials, identities, fingerprints
         PhysicalDevice.getEntityManager().flush();
-        
+
         Map<UUID, PhysicalDevice> deviceMap = new HashMap<>();
 
         // Insert new data
@@ -47,7 +48,7 @@ public class BackupService {
             for (PhysicalDeviceBackup db : backup.devices) {
                 UUID oldId = db.id;
                 db.id = null; // Clear ID so Hibernate treats it as new
-                PhysicalDevice device = mapFromBackup(db);
+                PhysicalDevice device = entityMapper.fromBackup(db);
                 device.persist();
                 deviceMap.put(oldId, device);
             }
@@ -56,7 +57,7 @@ public class BackupService {
         if (backup.links != null) {
             for (NetworkLinkBackup lb : backup.links) {
                 lb.id = null;
-                NetworkLink link = mapFromBackup(lb);
+                NetworkLink link = entityMapper.fromBackup(lb);
                 if (lb.sourceDeviceId != null && deviceMap.containsKey(lb.sourceDeviceId)) {
                     link.sourceDevice = deviceMap.get(lb.sourceDeviceId);
                 } else {
@@ -72,216 +73,9 @@ public class BackupService {
         }
     }
 
-    // --- Mapping to Backup DTOs ---
-
-    private PhysicalDeviceBackup mapToBackup(PhysicalDevice device, boolean includeSecrets) {
-        PhysicalDeviceBackup dto = new PhysicalDeviceBackup();
-        dto.id = device.id;
-        dto.displayName = device.displayName;
-        dto.deviceType = device.deviceType;
-        dto.osFamily = device.osFamily;
-        dto.osVersion = device.osVersion;
-        dto.manufacturer = device.manufacturer;
-        dto.model = device.model;
-        dto.locationNote = device.locationNote;
-        dto.confidenceScore = device.confidenceScore;
-        dto.manuallyVerified = device.manuallyVerified;
-        dto.firstSeen = device.firstSeen;
-        dto.lastSeen = device.lastSeen;
-        dto.status = device.status;
-        dto.managementState = device.managementState;
-        if (device.labels != null) dto.labels.addAll(device.labels);
-        
-        if (device.identities != null) {
-            dto.identities = device.identities.stream().map(this::mapToBackup).toList();
-        }
-        if (device.fingerprints != null) {
-            dto.fingerprints = device.fingerprints.stream().map(this::mapToBackup).toList();
-        }
-        if (device.credentials != null) {
-            dto.credentials = device.credentials.stream().map(c -> mapToBackup(c, includeSecrets)).toList();
-        }
-        return dto;
-    }
-
-    private NetworkIdentityBackup mapToBackup(NetworkIdentity id) {
-        NetworkIdentityBackup dto = new NetworkIdentityBackup();
-        dto.id = id.id;
-        dto.ipAddress = id.ipAddress;
-        dto.macAddress = id.macAddress;
-        dto.hostname = id.hostname;
-        dto.dhcpLeaseId = id.dhcpLeaseId;
-        dto.firstSeen = id.firstSeen;
-        dto.lastSeen = id.lastSeen;
-        dto.current = id.current;
-        return dto;
-    }
-
-    private FingerprintVectorBackup mapToBackup(FingerprintVector f) {
-        FingerprintVectorBackup dto = new FingerprintVectorBackup();
-        dto.id = f.id;
-        dto.version = f.version;
-        dto.dhcpOption55 = f.dhcpOption55;
-        dto.dhcpOption60 = f.dhcpOption60;
-        dto.tcpFingerprint = f.tcpFingerprint;
-        if (f.mdnsServices != null) dto.mdnsServices = String.join(",", f.mdnsServices);
-        dto.ssdpUsn = f.ssdpUsn;
-        dto.sshHostKeys = f.sshHostKeys != null ? new ArrayList<>(f.sshHostKeys) : new ArrayList<>();
-        dto.httpServerHeader = f.httpServerHeader;
-        dto.tlsJa4 = f.tlsJa4;
-        dto.tlsCertSubject = f.tlsCertSubject;
-        if (f.openPorts != null) {
-            dto.openPorts = f.openPorts.stream().map(String::valueOf).collect(Collectors.joining(","));
-        }
-        dto.macOui = f.macOui;
-        dto.capturedAt = f.capturedAt;
-        return dto;
-    }
-
-    private CredentialBackup mapToBackup(Credential c, boolean includeSecrets) {
-        CredentialBackup dto = new CredentialBackup();
-        dto.id = c.id;
-        dto.label = c.label;
-        dto.credentialType = c.credentialType;
-        dto.username = c.username;
-        dto.port = c.port;
-        dto.createdAt = c.createdAt;
-        dto.updatedAt = c.updatedAt;
-        if (includeSecrets) {
-            dto.encryptedPayload = c.encryptedPayload;
-            dto.noncePayload = c.noncePayload;
-        }
-        return dto;
-    }
-
-    private NetworkLinkBackup mapToBackup(NetworkLink link) {
-        NetworkLinkBackup dto = new NetworkLinkBackup();
-        dto.id = link.id;
-        dto.sourceDeviceId = link.sourceDevice != null ? link.sourceDevice.id : null;
-        dto.targetDeviceId = link.targetDevice != null ? link.targetDevice.id : null;
-        dto.sourceInterface = link.sourceInterface;
-        dto.targetInterface = link.targetInterface;
-        dto.discoveryProtocol = link.discoveryProtocol;
-        dto.lastVerified = link.lastVerified;
-        return dto;
-    }
-
-    // --- Mapping from Backup DTOs ---
-
-    private PhysicalDevice mapFromBackup(PhysicalDeviceBackup dto) {
-        PhysicalDevice device = new PhysicalDevice();
-        // Skip setting ID manually so @GeneratedValue works
-        device.displayName = dto.displayName;
-        device.deviceType = dto.deviceType;
-        device.osFamily = dto.osFamily;
-        device.osVersion = dto.osVersion;
-        device.manufacturer = dto.manufacturer;
-        device.model = dto.model;
-        device.locationNote = dto.locationNote;
-        device.confidenceScore = dto.confidenceScore != null ? dto.confidenceScore : 1.0;
-        device.manuallyVerified = dto.manuallyVerified != null ? dto.manuallyVerified : false;
-        device.firstSeen = dto.firstSeen;
-        device.lastSeen = dto.lastSeen;
-        device.status = dto.status;
-        device.managementState = dto.managementState;
-        if (dto.labels != null) device.labels.addAll(dto.labels);
-
-        if (dto.identities != null) {
-            for (NetworkIdentityBackup idDto : dto.identities) {
-                NetworkIdentity id = mapFromBackup(idDto);
-                id.physicalDevice = device;
-                device.identities.add(id);
-            }
-        }
-        if (dto.fingerprints != null) {
-            for (FingerprintVectorBackup fpDto : dto.fingerprints) {
-                FingerprintVector fp = mapFromBackup(fpDto);
-                fp.physicalDevice = device;
-                device.fingerprints.add(fp);
-            }
-        }
-        if (dto.credentials != null) {
-            for (CredentialBackup credDto : dto.credentials) {
-                Credential cred = mapFromBackup(credDto);
-                cred.physicalDevice = device;
-                device.credentials.add(cred);
-            }
-        }
-        return device;
-    }
-
-    private NetworkIdentity mapFromBackup(NetworkIdentityBackup dto) {
-        NetworkIdentity id = new NetworkIdentity();
-        // Skip setting ID manually
-        id.ipAddress = dto.ipAddress;
-        id.macAddress = dto.macAddress;
-        id.hostname = dto.hostname;
-        id.dhcpLeaseId = dto.dhcpLeaseId;
-        id.firstSeen = dto.firstSeen;
-        id.lastSeen = dto.lastSeen;
-        id.current = dto.current;
-        return id;
-    }
-
-    private FingerprintVector mapFromBackup(FingerprintVectorBackup dto) {
-        FingerprintVector fp = new FingerprintVector();
-        // Skip setting ID manually
-        fp.version = dto.version;
-        fp.dhcpOption55 = dto.dhcpOption55;
-        fp.dhcpOption60 = dto.dhcpOption60;
-        fp.tcpFingerprint = dto.tcpFingerprint;
-        if (dto.mdnsServices != null && !dto.mdnsServices.isEmpty()) {
-            fp.mdnsServices = List.of(dto.mdnsServices.split(","));
-        }
-        fp.ssdpUsn = dto.ssdpUsn;
-        fp.sshHostKeys = dto.sshHostKeys != null ? new ArrayList<>(dto.sshHostKeys) : new ArrayList<>();
-        fp.httpServerHeader = dto.httpServerHeader;
-        fp.tlsJa4 = dto.tlsJa4;
-        fp.tlsCertSubject = dto.tlsCertSubject;
-        if (dto.openPorts != null && !dto.openPorts.isEmpty()) {
-            fp.openPorts = java.util.Arrays.stream(dto.openPorts.split(","))
-                    .map(Integer::parseInt)
-                    .toList();
-        }
-        fp.macOui = dto.macOui;
-        fp.capturedAt = dto.capturedAt;
-        return fp;
-    }
-
-    private Credential mapFromBackup(CredentialBackup dto) {
-        Credential c = new Credential();
-        // Skip setting ID manually
-        c.label = dto.label;
-        c.credentialType = dto.credentialType;
-        c.username = dto.username;
-        c.port = dto.port;
-        c.createdAt = dto.createdAt;
-        c.updatedAt = dto.updatedAt;
-        c.encryptedPayload = dto.encryptedPayload != null ? dto.encryptedPayload : new byte[0];
-        c.noncePayload = dto.noncePayload != null ? dto.noncePayload : new byte[0];
-        return c;
-    }
-
-    private NetworkLink mapFromBackup(NetworkLinkBackup dto) {
-        NetworkLink link = new NetworkLink();
-        // Skip setting ID manually
-        
-        if (dto.sourceDeviceId != null) {
-            link.sourceDevice = PhysicalDevice.findById(dto.sourceDeviceId);
-        }
-        if (dto.targetDeviceId != null) {
-            link.targetDevice = PhysicalDevice.findById(dto.targetDeviceId);
-        }
-        
-        link.sourceInterface = dto.sourceInterface;
-        link.targetInterface = dto.targetInterface;
-        link.discoveryProtocol = dto.discoveryProtocol;
-        link.lastVerified = dto.lastVerified;
-        return link;
-    }
-
     // --- NEW FULL BACKUP LOGIC (ZIP + AES-256-GCM) ---
-    private static final org.jboss.logging.Logger LOG = org.jboss.logging.Logger.getLogger(BackupService.class);
+    private static final org.jboss.logging.Logger LOG =
+            org.jboss.logging.Logger.getLogger(BackupService.class);
 
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "quarkus.datasource.jdbc.url")
     String jdbcUrl;
@@ -292,213 +86,474 @@ public class BackupService {
     @org.eclipse.microprofile.config.inject.ConfigProperty(name = "quarkus.datasource.password")
     String dbPassword;
 
-    private static final int SALT_LENGTH = 16;
-    private static final int GCM_IV_LENGTH = 12;
-    private static final int GCM_TAG_LENGTH = 128;
     private static final String KEYS_DIR = "keys";
     private static final String DUMP_FILE_NAME = "database_dump.sql";
+    private static final String MANIFEST_FILE_NAME = "manifest.json";
+    private static final int BACKUP_FORMAT_VERSION = 2;
+
+    @org.eclipse.microprofile.config.inject.ConfigProperty(
+            name = "gnm.backup.max-uncompressed-bytes",
+            defaultValue = "2147483648")
+    long maxUncompressedBytes = 2147483648L;
+
+    @org.eclipse.microprofile.config.inject.ConfigProperty(
+            name = "gnm.backup.timeout-seconds",
+            defaultValue = "300")
+    int backupTimeoutSeconds = 300;
+
+    @FunctionalInterface
+    public interface PgToolRunner {
+        int run(
+                List<String> command,
+                Map<String, String> env,
+                String pgPassContent,
+                int timeoutSeconds)
+                throws java.io.IOException, InterruptedException;
+    }
+
+    public static class BackupOperationException extends RuntimeException {
+        private final String errorCode;
+
+        public BackupOperationException(String errorCode, String message) {
+            super(message);
+            this.errorCode = errorCode;
+        }
+
+        public BackupOperationException(String errorCode, String message, Throwable cause) {
+            super(message, cause);
+            this.errorCode = errorCode;
+        }
+
+        public String errorCode() {
+            return errorCode;
+        }
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<PgToolRunner> toolRunnerOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<com.gnm.ports.ApplicationRestarter>
+            restarterOverride = new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<java.nio.file.Path> keysDirOverride =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    @jakarta.inject.Inject com.gnm.ports.ApplicationRestarter applicationRestarter;
+    @jakarta.inject.Inject com.gnm.ports.ProcessRunner processRunner;
+    @jakarta.inject.Inject java.time.Clock clock;
+    @jakarta.inject.Inject com.gnm.audit.AuditService auditService;
+
+    public void setToolRunnerForTest(PgToolRunner runner) {
+        this.toolRunnerOverride.set(runner);
+    }
+
+    public void resetToolRunnerForTest() {
+        this.toolRunnerOverride.set(null);
+        this.restarterOverride.set(null);
+        this.keysDirOverride.set(null);
+    }
+
+    void setRestarterForTest(com.gnm.ports.ApplicationRestarter restarter) {
+        this.restarterOverride.set(restarter);
+    }
+
+    void setKeysDirForTest(java.nio.file.Path keysDir) {
+        this.keysDirOverride.set(keysDir);
+    }
+
+    private java.nio.file.Path resolveKeysDir() {
+        java.nio.file.Path override = keysDirOverride.get();
+        return override != null ? override : java.nio.file.Paths.get(KEYS_DIR);
+    }
+
+    void encryptFileForTest(
+            java.nio.file.Path inputFile, java.nio.file.Path outputFile, char[] password)
+            throws Exception {
+        archiveCrypto.encryptFile(inputFile, outputFile, password);
+    }
+
+    public void verifyBackupArchive(java.nio.file.Path encryptedBackup, char[] password)
+            throws Exception {
+        if (password == null || password.length == 0) {
+            throw new IllegalArgumentException("Backup password is required");
+        }
+        java.nio.file.Path tempDir =
+                java.nio.file.Files.createTempDirectory(
+                        java.nio.file.Paths.get("").toAbsolutePath(), "gnm_verify_");
+        java.nio.file.Path zipFile = tempDir.resolve("verify.zip");
+        try {
+            archiveCrypto.decryptFile(encryptedBackup, zipFile, password);
+            archiveCrypto.unzip(
+                    zipFile,
+                    tempDir,
+                    maxUncompressedBytes,
+                    BackupArchiveCryptoHelper.DEFAULT_MAX_ZIP_ENTRIES);
+            if (!java.nio.file.Files.exists(tempDir.resolve(DUMP_FILE_NAME))) {
+                throw new BackupOperationException(
+                        "BACKUP_INVALID", "Verified archive is missing database dump");
+            }
+        } finally {
+            java.util.Arrays.fill(password, '\0');
+            archiveCrypto.deleteDirectory(tempDir);
+        }
+    }
 
     public java.nio.file.Path createBackup(String password) throws Exception {
-        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory(java.nio.file.Paths.get("").toAbsolutePath(), "gnm_backup_");
+        if (password == null) {
+            throw new IllegalArgumentException("Backup password is required");
+        }
+        return createBackup(password.toCharArray());
+    }
+
+    public java.nio.file.Path createBackup(char[] password) throws Exception {
+        if (password == null || password.length == 0) {
+            throw new IllegalArgumentException("Backup password is required");
+        }
+        java.nio.file.Path tempDir =
+                java.nio.file.Files.createTempDirectory(
+                        java.nio.file.Paths.get("").toAbsolutePath(), "gnm_backup_");
         java.nio.file.Path dumpFile = tempDir.resolve(DUMP_FILE_NAME);
+        java.nio.file.Path encryptedFile = null;
         try {
             runPgDump(dumpFile);
+            java.nio.file.Path manifestFile = tempDir.resolve(MANIFEST_FILE_NAME);
+            writeManifest(dumpFile, manifestFile);
             java.nio.file.Path zipFile = tempDir.resolve("backup.zip");
-            createZip(dumpFile, zipFile);
-            java.nio.file.Path encryptedFile = java.nio.file.Files.createTempFile("gnm_backup_", ".gnmbak");
-            encryptFile(zipFile, encryptedFile, password);
+            archiveCrypto.createZip(
+                    dumpFile,
+                    DUMP_FILE_NAME,
+                    manifestFile,
+                    MANIFEST_FILE_NAME,
+                    resolveKeysDir(),
+                    KEYS_DIR,
+                    zipFile);
+            try {
+                var attrs =
+                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                java.nio.file.attribute.PosixFilePermissions.fromString(
+                                        "rw-------"));
+                encryptedFile = java.nio.file.Files.createTempFile("gnm_backup_", ".gnmbak", attrs);
+            } catch (UnsupportedOperationException e) {
+                encryptedFile = java.nio.file.Files.createTempFile("gnm_backup_", ".gnmbak");
+            }
+            archiveCrypto.encryptFile(zipFile, encryptedFile, password);
+            if (auditService != null) {
+                auditService.recordFromHttp(
+                        null, "BACKUP_DOWNLOAD", "BACKUP", "full", "SUCCESS", null, null, null);
+            }
             return encryptedFile;
+        } catch (Exception e) {
+            if (auditService != null) {
+                auditService.recordFromHttp(
+                        null,
+                        "BACKUP_DOWNLOAD",
+                        "BACKUP",
+                        "full",
+                        "ERROR",
+                        e instanceof BackupOperationException boe ? boe.errorCode() : "ERROR",
+                        null,
+                        null);
+            }
+            if (encryptedFile != null) {
+                java.nio.file.Files.deleteIfExists(encryptedFile);
+            }
+            throw e;
         } finally {
-            deleteDirectory(tempDir);
+            java.util.Arrays.fill(password, '\0');
+            archiveCrypto.deleteDirectory(tempDir);
         }
     }
 
-    public void restoreBackup(java.nio.file.Path encryptedBackup, String password) throws Exception {
-        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory(java.nio.file.Paths.get("").toAbsolutePath(), "gnm_restore_");
+    public void restoreBackup(java.nio.file.Path encryptedBackup, String password)
+            throws Exception {
+        if (password == null) {
+            throw new IllegalArgumentException("Backup password is required");
+        }
+        restoreBackup(encryptedBackup, password.toCharArray());
+    }
+
+    public void restoreBackup(java.nio.file.Path encryptedBackup, char[] password)
+            throws Exception {
+        if (password == null || password.length == 0) {
+            throw new IllegalArgumentException("Backup password is required");
+        }
+        java.nio.file.Path tempDir =
+                java.nio.file.Files.createTempDirectory(
+                        java.nio.file.Paths.get("").toAbsolutePath(), "gnm_restore_");
         java.nio.file.Path zipFile = tempDir.resolve("backup.zip");
+        java.nio.file.Path keysBackupDir = tempDir.resolve("keys_pre_restore_rollback");
+        boolean movedOldKeys = false;
+        java.nio.file.Path actualKeysDir = resolveKeysDir();
         try {
-            decryptFile(encryptedBackup, zipFile, password);
-            unzip(zipFile, tempDir);
-            java.nio.file.Path restoredKeysDir = tempDir.resolve(KEYS_DIR);
-            if (java.nio.file.Files.exists(restoredKeysDir)) {
-                java.nio.file.Path actualKeysDir = java.nio.file.Paths.get(KEYS_DIR);
+            archiveCrypto.decryptFile(encryptedBackup, zipFile, password);
+            archiveCrypto.unzip(
+                    zipFile,
+                    tempDir,
+                    maxUncompressedBytes,
+                    BackupArchiveCryptoHelper.DEFAULT_MAX_ZIP_ENTRIES);
+
+            java.nio.file.Path dumpFile = tempDir.resolve(DUMP_FILE_NAME);
+            if (!java.nio.file.Files.exists(dumpFile)) {
+                throw new BackupOperationException(
+                        "BACKUP_INVALID", "Backup does not contain database dump.");
+            }
+
+            java.nio.file.Path manifestFile = tempDir.resolve(MANIFEST_FILE_NAME);
+            if (java.nio.file.Files.exists(manifestFile)) {
+                validateManifestAndCheckSchema(manifestFile, dumpFile);
+            } else {
+                LOG.warn("Restoring legacy v1 .gnmbak backup without manifest.json");
+            }
+
+            // Stage pre-restore snapshot of keys (and best-effort DB dump) before mutating anything
+            if (java.nio.file.Files.exists(actualKeysDir)) {
+                archiveCrypto.copyDirectoryRecursively(actualKeysDir, keysBackupDir);
+            }
+            java.nio.file.Path preRestoreDump = tempDir.resolve("pre_restore_snapshot.sql");
+            try {
+                runPgDump(preRestoreDump);
+            } catch (Exception e) {
+                LOG.debug("Pre-restore DB snapshot skipped/unavailable: " + e.getMessage());
+            }
+
+            // Execute DB restore atomically inside a single transaction before touching keys/
+            runPsqlRestore(dumpFile);
+            LOG.info("Restored database cleanly.");
+
+            // Only after DB restore succeeded, swap keys/ atomically
+            java.nio.file.Path stagedKeysDir = tempDir.resolve(KEYS_DIR);
+            if (java.nio.file.Files.exists(stagedKeysDir)) {
+                java.nio.file.Path oldStaging = tempDir.resolve("keys_old_tmp");
                 if (java.nio.file.Files.exists(actualKeysDir)) {
-                    deleteDirectory(actualKeysDir);
+                    archiveCrypto.atomicMoveOrCopy(actualKeysDir, oldStaging);
+                    movedOldKeys = true;
                 }
-                java.nio.file.Files.move(restoredKeysDir, actualKeysDir, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                archiveCrypto.atomicMoveOrCopy(stagedKeysDir, actualKeysDir);
                 LOG.info("Restored keys directory.");
             }
-            java.nio.file.Path dumpFile = tempDir.resolve(DUMP_FILE_NAME);
-            if (java.nio.file.Files.exists(dumpFile)) {
-                runPsqlRestore(dumpFile);
-                LOG.info("Restored database.");
-            } else {
-                throw new IllegalStateException("Backup does not contain database dump.");
-            }
+
             LOG.info("Backup restored successfully.");
-            if (!io.quarkus.runtime.LaunchMode.current().equals(io.quarkus.runtime.LaunchMode.TEST)) {
-                LOG.info("Restarting application...");
-                System.exit(0);
+            if (auditService != null) {
+                auditService.recordFromHttp(
+                        null, "BACKUP_RESTORE", "BACKUP", "full", "SUCCESS", null, null, null);
             }
+            com.gnm.ports.ApplicationRestarter restarter = restarterOverride.get();
+            if (restarter != null) {
+                restarter.requestRestart();
+            } else if (applicationRestarter != null) {
+                applicationRestarter.requestRestart();
+            }
+        } catch (Exception e) {
+            if (movedOldKeys && java.nio.file.Files.exists(keysBackupDir)) {
+                try {
+                    archiveCrypto.deleteDirectory(actualKeysDir);
+                    archiveCrypto.copyDirectoryRecursively(keysBackupDir, actualKeysDir);
+                } catch (Exception rollbackEx) {
+                    LOG.error(
+                            "Failed rolling back keys directory after restore failure", rollbackEx);
+                }
+            }
+            throw e;
         } finally {
-            deleteDirectory(tempDir);
+            java.util.Arrays.fill(password, '\0');
+            archiveCrypto.deleteDirectory(tempDir);
         }
     }
 
-    private void runPgDump(java.nio.file.Path outputFile) throws Exception {
+    private static String resolveCommand(String cmd) {
+        for (String dir : List.of("/usr/bin", "/bin", "/usr/sbin", "/sbin")) {
+            java.io.File file = new java.io.File(dir, cmd);
+            if (file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+        }
+        return "/usr/bin/" + cmd;
+    }
+
+    private void runPgDump(java.nio.file.Path outputFile) {
         DbConnectionInfo info = parseJdbcUrl(jdbcUrl);
-        ProcessBuilder pb = new ProcessBuilder(
-                "pg_dump", "-h", info.host, "-p", String.valueOf(info.port), 
-                "-U", dbUser, "-d", info.dbName, "-f", outputFile.toAbsolutePath().toString(),
-                "-a", "--exclude-table-data=telemetry", "--exclude-table=flyway_schema_history"
-        );
-        java.util.Map<String, String> env = pb.environment();
-        env.put("PGPASSWORD", dbPassword);
-        pb.redirectErrorStream(true);
-        try {
-            Process process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes());
-            int exitCode = process.waitFor();
-            if (exitCode != 0) throw new RuntimeException("pg_dump failed with exit code " + exitCode + ": " + output);
-        } catch (java.io.IOException e) {
-            LOG.warn("pg_dump executable not found in system PATH, writing dummy dump file: " + e.getMessage());
-            java.nio.file.Files.writeString(outputFile, "-- pg_dump not available\n");
+        List<String> cmd =
+                List.of(
+                        resolveCommand("pg_dump"),
+                        "-h",
+                        info.host,
+                        "-p",
+                        String.valueOf(info.port),
+                        "-U",
+                        dbUser,
+                        "-d",
+                        info.dbName,
+                        "-f",
+                        outputFile.toAbsolutePath().toString(),
+                        "-a",
+                        "--exclude-table=flyway_schema_history");
+        int exitCode = executeWithPgPass(cmd, info, "BACKUP_TOOL_MISSING", "pg_dump");
+        if (exitCode != 0) {
+            throw new BackupOperationException(
+                    "BACKUP_FAILED", "pg_dump failed with exit code " + exitCode);
         }
     }
 
-    private void runPsqlRestore(java.nio.file.Path inputFile) throws Exception {
+    private void runPsqlRestore(java.nio.file.Path inputFile) {
         DbConnectionInfo info = parseJdbcUrl(jdbcUrl);
-        ProcessBuilder pb = new ProcessBuilder(
-                "psql", "-h", info.host, "-p", String.valueOf(info.port), 
-                "-U", dbUser, "-d", info.dbName, "-f", inputFile.toAbsolutePath().toString()
-        );
-        java.util.Map<String, String> env = pb.environment();
-        env.put("PGPASSWORD", dbPassword);
-        pb.redirectErrorStream(true);
+        List<String> cmd =
+                List.of(
+                        resolveCommand("psql"),
+                        "-h",
+                        info.host,
+                        "-p",
+                        String.valueOf(info.port),
+                        "-U",
+                        dbUser,
+                        "-d",
+                        info.dbName,
+                        "--single-transaction",
+                        "-v",
+                        "ON_ERROR_STOP=1",
+                        "-f",
+                        inputFile.toAbsolutePath().toString());
+        int exitCode = executeWithPgPass(cmd, info, "RESTORE_TOOL_MISSING", "psql");
+        if (exitCode != 0) {
+            throw new BackupOperationException(
+                    "RESTORE_FAILED", "psql restore failed with exit code " + exitCode);
+        }
+    }
+
+    private int executeWithPgPass(
+            List<String> cmd, DbConnectionInfo info, String missingToolCode, String toolName) {
+        java.nio.file.Path pgPassFile = null;
         try {
-            Process process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes());
-            int exitCode = process.waitFor();
-            if (exitCode != 0) throw new RuntimeException("psql restore failed with exit code " + exitCode + ": " + output);
+            try {
+                var attrs =
+                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                java.nio.file.attribute.PosixFilePermissions.fromString(
+                                        "rw-------"));
+                pgPassFile = java.nio.file.Files.createTempFile("gnm_pgpass_", ".conf", attrs);
+            } catch (UnsupportedOperationException e) {
+                pgPassFile = java.nio.file.Files.createTempFile("gnm_pgpass_", ".conf");
+            }
+            String safePass =
+                    (dbPassword != null ? dbPassword : "")
+                            .replace("\\", "\\\\")
+                            .replace(":", "\\:");
+            String pgPassContent =
+                    info.host
+                            + ":"
+                            + info.port
+                            + ":"
+                            + info.dbName
+                            + ":"
+                            + dbUser
+                            + ":"
+                            + safePass
+                            + "\n";
+            java.nio.file.Files.writeString(pgPassFile, pgPassContent);
+
+            java.util.Map<String, String> env = new java.util.HashMap<>();
+            env.put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+            env.put("PGPASSFILE", pgPassFile.toAbsolutePath().toString());
+
+            PgToolRunner runner = toolRunnerOverride.get();
+            if (runner != null) {
+                return runner.run(cmd, env, pgPassContent, backupTimeoutSeconds);
+            }
+
+            com.gnm.ports.ProcessRunner procRunner =
+                    processRunner != null
+                            ? processRunner
+                            : new com.gnm.ports.DefaultProcessRunner();
+            com.gnm.ports.ProcessRunner.ProcessResult result =
+                    procRunner.run(
+                            new com.gnm.ports.ProcessRunner.ProcessRequest(
+                                    cmd,
+                                    env,
+                                    java.time.Duration.ofSeconds(backupTimeoutSeconds),
+                                    null,
+                                    false));
+            if (result.timedOut()) {
+                throw new BackupOperationException(
+                        "BACKUP_TIMEOUT",
+                        toolName + " timed out after " + backupTimeoutSeconds + "s");
+            }
+            int exitCode = result.exitCode();
+            if (exitCode != 0) {
+                LOG.errorf(
+                        "%s exited with %d: %s",
+                        toolName, exitCode, result.stdout() + result.stderr());
+            }
+            return exitCode;
+        } catch (BackupOperationException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BackupOperationException("BACKUP_INTERRUPTED", toolName + " interrupted", e);
         } catch (java.io.IOException e) {
-            LOG.warn("psql executable not found in system PATH: " + e.getMessage());
-        }
-    }
-
-    private void createZip(java.nio.file.Path dumpFile, java.nio.file.Path zipFile) throws Exception {
-        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zipFile.toFile()))) {
-            addFileToZip(dumpFile, DUMP_FILE_NAME, zos);
-            java.nio.file.Path keysDir = java.nio.file.Paths.get(KEYS_DIR);
-            if (java.nio.file.Files.exists(keysDir)) {
-                try (java.util.stream.Stream<java.nio.file.Path> stream = java.nio.file.Files.walk(keysDir)) {
-                    stream.filter(path -> !java.nio.file.Files.isDirectory(path)).forEach(path -> {
-                        try {
-                            String zipEntryName = keysDir.getParent() == null ? path.toString() : keysDir.getParent().relativize(path).toString();
-                            zipEntryName = zipEntryName.replace('\\', '/');
-                            addFileToZip(path, zipEntryName, zos);
-                        } catch (Exception e) {
-                            throw new RuntimeException(e);
-                        }
-                    });
+            throw new BackupOperationException(
+                    missingToolCode, toolName + " executable unavailable", e);
+        } finally {
+            if (pgPassFile != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(pgPassFile);
+                } catch (java.io.IOException ignored) {
+                    // best effort cleanup
                 }
             }
         }
     }
 
-    private void addFileToZip(java.nio.file.Path file, String zipEntryName, java.util.zip.ZipOutputStream zos) throws Exception {
-        java.util.zip.ZipEntry zipEntry = new java.util.zip.ZipEntry(zipEntryName);
-        zos.putNextEntry(zipEntry);
-        java.nio.file.Files.copy(file, zos);
-        zos.closeEntry();
+    private void writeManifest(java.nio.file.Path dumpFile, java.nio.file.Path manifestFile)
+            throws Exception {
+        int schemaVersion = currentFlywaySchemaVersion();
+        String dumpSha256 = archiveCrypto.sha256Hex(dumpFile);
+        com.fasterxml.jackson.databind.ObjectMapper mapper =
+                new com.fasterxml.jackson.databind.ObjectMapper();
+        java.util.Map<String, Object> manifest = new java.util.LinkedHashMap<>();
+        manifest.put("formatVersion", BACKUP_FORMAT_VERSION);
+        manifest.put("schemaVersion", schemaVersion);
+        manifest.put("dumpSha256", dumpSha256);
+        manifest.put("createdAt", Instant.now().toString());
+        java.nio.file.Files.writeString(
+                manifestFile, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest));
     }
 
-    private void unzip(java.nio.file.Path zipFile, java.nio.file.Path destDir) throws Exception {
-        try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(new java.io.FileInputStream(zipFile.toFile()))) {
-            java.util.zip.ZipEntry entry;
-            while ((entry = zis.getNextEntry()) != null) {
-                java.nio.file.Path resolvedPath = destDir.resolve(entry.getName()).normalize();
-                if (!resolvedPath.startsWith(destDir)) throw new RuntimeException("Zip slip vulnerability detected: " + entry.getName());
-                if (entry.isDirectory()) {
-                    java.nio.file.Files.createDirectories(resolvedPath);
-                } else {
-                    java.nio.file.Files.createDirectories(resolvedPath.getParent());
-                    java.nio.file.Files.copy(zis, resolvedPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
+    private void validateManifestAndCheckSchema(
+            java.nio.file.Path manifestFile, java.nio.file.Path dumpFile) throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper mapper =
+                new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode root =
+                mapper.readTree(java.nio.file.Files.readString(manifestFile));
+        int schemaVersion = root.path("schemaVersion").asInt(0);
+        int currentVersion = currentFlywaySchemaVersion();
+        if (schemaVersion > currentVersion) {
+            throw new BackupOperationException(
+                    "SCHEMA_INCOMPATIBLE",
+                    "Backup schema version "
+                            + schemaVersion
+                            + " is newer than application schema version "
+                            + currentVersion);
+        }
+        String expectedHash = root.path("dumpSha256").asText("");
+        if (!expectedHash.isBlank()) {
+            String actualHash = archiveCrypto.sha256Hex(dumpFile);
+            if (!expectedHash.equalsIgnoreCase(actualHash)) {
+                throw new BackupOperationException(
+                        "BACKUP_INVALID", "Backup dump SHA-256 checksum mismatch");
             }
         }
     }
 
-    private void encryptFile(java.nio.file.Path inputFile, java.nio.file.Path outputFile, String password) throws Exception {
-        byte[] salt = new byte[SALT_LENGTH];
-        new java.security.SecureRandom().nextBytes(salt);
-        byte[] kekBytes = deriveKek(password, salt);
-        javax.crypto.SecretKey kek = new javax.crypto.spec.SecretKeySpec(kekBytes, "AES");
-        byte[] iv = new byte[GCM_IV_LENGTH];
-        new java.security.SecureRandom().nextBytes(iv);
-        javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
-        javax.crypto.spec.GCMParameterSpec spec = new javax.crypto.spec.GCMParameterSpec(GCM_TAG_LENGTH, iv);
-        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, kek, spec);
-        try (java.io.OutputStream fos = new java.io.FileOutputStream(outputFile.toFile());
-             javax.crypto.CipherOutputStream cos = new javax.crypto.CipherOutputStream(fos, cipher)) {
-            fos.write(salt);
-            fos.write(iv);
-            java.nio.file.Files.copy(inputFile, cos);
-        }
-    }
-
-    private void decryptFile(java.nio.file.Path inputFile, java.nio.file.Path outputFile, String password) throws Exception {
-        try (java.io.InputStream fis = new java.io.FileInputStream(inputFile.toFile())) {
-            byte[] salt = new byte[SALT_LENGTH];
-            if (fis.read(salt) != SALT_LENGTH) throw new IllegalArgumentException("Invalid backup file: missing salt");
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            if (fis.read(iv) != GCM_IV_LENGTH) throw new IllegalArgumentException("Invalid backup file: missing IV");
-            byte[] kekBytes = deriveKek(password, salt);
-            javax.crypto.SecretKey kek = new javax.crypto.spec.SecretKeySpec(kekBytes, "AES");
-            javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
-            javax.crypto.spec.GCMParameterSpec spec = new javax.crypto.spec.GCMParameterSpec(GCM_TAG_LENGTH, iv);
-            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, kek, spec);
-            try (javax.crypto.CipherInputStream cis = new javax.crypto.CipherInputStream(fis, cipher)) {
-                java.nio.file.Files.copy(cis, outputFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            } catch (java.io.IOException e) {
-                if (e.getCause() instanceof javax.crypto.AEADBadTagException) {
-                    throw new IllegalArgumentException("Incorrect backup password", e);
-                }
-                throw e;
-            }
-        }
-    }
-
-    private byte[] deriveKek(String passcode, byte[] salt) {
-        org.bouncycastle.crypto.params.Argon2Parameters.Builder builder = new org.bouncycastle.crypto.params.Argon2Parameters.Builder(org.bouncycastle.crypto.params.Argon2Parameters.ARGON2_id)
-                .withVersion(org.bouncycastle.crypto.params.Argon2Parameters.ARGON2_VERSION_13)
-                .withIterations(3)
-                .withMemoryAsKB(65536)
-                .withParallelism(4)
-                .withSalt(salt);
-        org.bouncycastle.crypto.generators.Argon2BytesGenerator gen = new org.bouncycastle.crypto.generators.Argon2BytesGenerator();
-        gen.init(builder.build());
-        byte[] result = new byte[32];
-        gen.generateBytes(passcode.getBytes(java.nio.charset.StandardCharsets.UTF_8), result, 0, result.length);
-        return result;
-    }
-
-    private void deleteDirectory(java.nio.file.Path path) {
-        if (!java.nio.file.Files.exists(path)) return;
+    private int currentFlywaySchemaVersion() {
         try {
-            java.nio.file.Files.walkFileTree(path, new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                @Override
-                public java.nio.file.FileVisitResult visitFile(java.nio.file.Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                    java.nio.file.Files.delete(file);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-                @Override
-                public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path dir, java.io.IOException exc) throws java.io.IOException {
-                    java.nio.file.Files.delete(dir);
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (java.io.IOException e) {
-            LOG.warn("Failed to cleanup temp directory: " + path, e);
+            return io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                    .call(
+                            () -> {
+                                Object val =
+                                        PhysicalDevice.getEntityManager()
+                                                .createNativeQuery(
+                                                        "SELECT COALESCE(MAX(CAST(version AS INT)), 0) FROM flyway_schema_history WHERE success = true")
+                                                .getSingleResult();
+                                return val instanceof Number n ? n.intValue() : 32;
+                            });
+        } catch (Exception e) {
+            return 32;
         }
     }
 

@@ -1,11 +1,10 @@
 package com.gnm;
 
 import io.quarkus.test.junit.QuarkusTest;
-import org.testcontainers.containers.ComposeContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
-
 import java.io.File;
 import java.time.Duration;
+import org.testcontainers.containers.ComposeContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 
 @QuarkusTest
 @org.junit.jupiter.api.Tag("e2e")
@@ -16,8 +15,14 @@ public abstract class AbstractE2ETest {
     public static ComposeContainer environment =
             new ComposeContainer(new File(COMPOSE_FILE_PATH))
                     .withPull(false)
-                    .withExposedService("ne-linux-server", 22, Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(5)))
-                    .withExposedService("ne-router-sim", 22, Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(5)));
+                    .withExposedService(
+                            "ne-linux-server",
+                            22,
+                            Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(5)))
+                    .withExposedService(
+                            "ne-router-sim",
+                            22,
+                            Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(5)));
 
     static {
         environment.start();

@@ -1,8 +1,7 @@
 package com.gnm.dto.backup;
 
-import java.util.List;
-
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public class FingerprintVectorBackup {

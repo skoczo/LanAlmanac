@@ -1,5 +1,8 @@
 package com.gnm.resource;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.*;
+
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.enums.DeviceStatus;
 import com.gnm.model.enums.DeviceType;
@@ -7,14 +10,10 @@ import com.gnm.model.enums.PortScanState;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
 import jakarta.transaction.Transactional;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.UUID;
-
-import static io.restassured.RestAssured.given;
-import static org.hamcrest.Matchers.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 class ScannerResourceTest {
@@ -42,30 +41,27 @@ class ScannerResourceTest {
     @TestSecurity(user = "admin", roles = "gnm-admin")
     void testScannerProgressAndTrigger() {
         // Get progress
-        given()
-            .when().get("/api/scanner/progress")
-            .then()
-                .statusCode(200);
+        given().when().get("/api/scanner/progress").then().statusCode(200);
 
         // Scan specific device
-        given()
-            .contentType("application/json")
-            .when().post("/api/scanner/scan/" + deviceId)
-            .then()
+        given().contentType("application/json")
+                .when()
+                .post("/api/scanner/scan/" + deviceId)
+                .then()
                 .statusCode(202);
 
         // Scan non-existing device
-        given()
-            .contentType("application/json")
-            .when().post("/api/scanner/scan/" + UUID.randomUUID())
-            .then()
+        given().contentType("application/json")
+                .when()
+                .post("/api/scanner/scan/" + UUID.randomUUID())
+                .then()
                 .statusCode(404);
 
         // Scan all pending
-        given()
-            .contentType("application/json")
-            .when().post("/api/scanner/scan-all")
-            .then()
+        given().contentType("application/json")
+                .when()
+                .post("/api/scanner/scan-all")
+                .then()
                 .statusCode(202);
     }
 }

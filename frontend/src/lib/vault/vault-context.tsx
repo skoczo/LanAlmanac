@@ -20,14 +20,15 @@ interface VaultContextType {
 const VaultContext = createContext<VaultContextType | undefined>(undefined)
 
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { apiClient, isAuthenticated } = useAuth()
+  const { apiClient, isAuthenticated, user } = useAuth()
+  const isAdmin = user?.roles.includes('gnm-admin') ?? false
   const [initialized, setInitialized] = useState(false)
   const [sealed, setSealed] = useState(true)
   const [autoUnsealEnabled, setAutoUnsealEnabled] = useState(false)
   const [showUnsealModal, setShowUnsealModal] = useState(false)
 
   const refreshStatus = useCallback(async () => {
-    if (!isAuthenticated) return
+    if (!isAuthenticated || !isAdmin) return
     try {
       const res = await apiClient<VaultStatus>('/api/vault/status')
       setInitialized(res.initialized)
@@ -36,10 +37,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error("Failed to fetch vault status", e)
     }
-  }, [isAuthenticated, apiClient])
+  }, [isAuthenticated, isAdmin, apiClient])
 
   useEffect(() => {
-    refreshStatus()
+    void refreshStatus()
   }, [refreshStatus])
 
   return (

@@ -1,14 +1,14 @@
 package com.gnm.dto.backup;
 
+import com.gnm.model.enums.DeviceStatus;
+import com.gnm.model.enums.DeviceType;
+import com.gnm.model.enums.ManagementState;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import com.gnm.model.enums.DeviceStatus;
-import com.gnm.model.enums.DeviceType;
-import com.gnm.model.enums.ManagementState;
 
 public class PhysicalDeviceBackup {
     public UUID id;

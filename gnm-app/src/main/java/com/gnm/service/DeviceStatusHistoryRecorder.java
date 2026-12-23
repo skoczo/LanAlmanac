@@ -8,13 +8,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.ObservesAsync;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.jboss.logging.Logger;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jboss.logging.Logger;
 
 @ApplicationScoped
 public class DeviceStatusHistoryRecorder {
@@ -31,14 +30,23 @@ public class DeviceStatusHistoryRecorder {
             try {
                 UUID deviceId = UUID.fromString(event.deviceId);
                 PhysicalDevice device = PhysicalDevice.findById(deviceId);
-                
-                if (device != null) {
-                    DeviceStatus status = "ONLINE".equals(event.status) ? DeviceStatus.ONLINE : DeviceStatus.OFFLINE;
 
-                    // Deduplicate: Don't insert if latest entry for this device already has the exact same status and ipAddress
-                    DeviceStatusHistory latest = DeviceStatusHistory.find("physicalDevice.id = ?1 order by timestamp desc", deviceId)
-                            .firstResult();
-                    if (latest != null && latest.status == status && Objects.equals(latest.ipAddress, event.ipAddress)) {
+                if (device != null) {
+                    DeviceStatus status =
+                            "ONLINE".equals(event.status)
+                                    ? DeviceStatus.ONLINE
+                                    : DeviceStatus.OFFLINE;
+
+                    // Deduplicate: Don't insert if latest entry for this device already has the
+                    // exact same status and ipAddress
+                    DeviceStatusHistory latest =
+                            DeviceStatusHistory.find(
+                                            "physicalDevice.id = ?1 order by timestamp desc",
+                                            deviceId)
+                                    .firstResult();
+                    if (latest != null
+                            && latest.status == status
+                            && Objects.equals(latest.ipAddress, event.ipAddress)) {
                         return;
                     }
 
@@ -50,14 +58,20 @@ public class DeviceStatusHistoryRecorder {
                     history.persistAndFlush();
 
                     // Prune old history entries exceeding the configured max limit per device
-                    List<DeviceStatusHistory> records = DeviceStatusHistory.find("physicalDevice.id = ?1 order by timestamp desc", deviceId).list();
+                    List<DeviceStatusHistory> records =
+                            DeviceStatusHistory.find(
+                                            "physicalDevice.id = ?1 order by timestamp desc",
+                                            deviceId)
+                                    .list();
                     if (records.size() > maxRecordsPerDevice) {
                         for (int i = maxRecordsPerDevice; i < records.size(); i++) {
                             records.get(i).delete();
                         }
                     }
-                    
-                    LOG.debugf("Recorded status history for device %s: %s", device.displayName, history.status);
+
+                    LOG.debugf(
+                            "Recorded status history for device %s: %s",
+                            device.displayName, history.status);
                 }
             } catch (Exception e) {
                 LOG.error("Failed to record device status history", e);

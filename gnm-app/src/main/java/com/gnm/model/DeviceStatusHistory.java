@@ -1,11 +1,11 @@
 package com.gnm.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.gnm.model.enums.DeviceStatus;
 import io.quarkus.hibernate.orm.panache.PanacheEntityBase;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
-import com.gnm.model.enums.DeviceStatus;
 
 @Entity
 @Table(name = "device_status_history")

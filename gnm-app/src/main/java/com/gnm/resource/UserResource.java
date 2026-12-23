@@ -1,29 +1,40 @@
 package com.gnm.resource;
 
+import com.gnm.audit.AuditService;
 import com.gnm.auth.PasswordService;
+import com.gnm.auth.Permissions;
 import com.gnm.model.GnmUser;
+import io.vertx.core.http.HttpServerRequest;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-
 import java.util.List;
 import java.util.UUID;
 
 @Path("/api/users")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+@RolesAllowed(Permissions.ROLE_ADMIN)
 public class UserResource {
 
     private static final String ERR_USER_NOT_FOUND = "{\"error\":\"User not found\"}";
-    private static final String ERR_INVALID_ROLE = "{\"error\":\"Invalid role. Must be gnm-admin, gnm-operator, or gnm-viewer\"}";
-    private static final String ERR_PASSWORD_MIN_LENGTH = "{\"error\":\"Password must be at least 8 characters\"}";
+    private static final String ERR_INVALID_ROLE =
+            "{\"error\":\"Invalid role. Must be gnm-admin, gnm-operator, or gnm-viewer\"}";
+    private static final String ERR_PASSWORD_MIN_LENGTH =
+            "{\"error\":\"Password must be at least 8 characters\"}";
     private static final String ROLE_ADMIN = "gnm-admin";
     private static final String ROLE_OPERATOR = "gnm-operator";
     private static final String ROLE_VIEWER = "gnm-viewer";
 
     private final PasswordService passwordService;
+    private final AuditService auditService;
 
     // --- DTOs ---
 
@@ -52,19 +63,31 @@ public class UserResource {
     }
 
     public static class CreateUserRequest {
+        @NotBlank(message = "Username is required")
+        @Size(max = 128, message = "Username must be at most 128 characters")
         public String username;
+
+        @NotBlank(message = "Password is required")
+        @Size(min = 8, max = 128, message = "Password must be between 8 and 128 characters")
         public String password;
+
+        @Size(max = 128, message = "Display name must be at most 128 characters")
         public String displayName;
+
         public String role;
     }
 
     public static class UpdateUserRequest {
+        @Size(max = 128, message = "Display name must be at most 128 characters")
         public String displayName;
+
         public String role;
         public Boolean enabled;
     }
 
     public static class ResetPasswordRequest {
+        @NotBlank(message = "New password is required")
+        @Size(min = 8, max = 128, message = "Password must be between 8 and 128 characters")
         public String newPassword;
     }
 
@@ -72,22 +95,24 @@ public class UserResource {
 
     @GET
     public List<UserDto> listUsers() {
-        return GnmUser.<GnmUser>listAll().stream()
-                .map(UserDto::from)
-                .toList();
+        return GnmUser.<GnmUser>listAll().stream().map(UserDto::from).toList();
     }
 
     @POST
     @Transactional
-    public Response createUser(CreateUserRequest request) {
-        if (request == null || request.username == null || request.username.isBlank()
-                || request.password == null || request.password.isBlank()) {
+    public Response createUser(
+            @Valid CreateUserRequest request, @Context HttpServerRequest httpRequest) {
+        if (request == null
+                || request.username == null
+                || request.username.isBlank()
+                || request.password == null
+                || request.password.isBlank()) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity("{\"error\":\"Username and password are required\"}")
                     .build();
         }
 
-        if (request.password.length() < 8) {
+        if (request.password.length() < 8 || request.password.length() > 128) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(ERR_PASSWORD_MIN_LENGTH)
                     .build();
@@ -101,9 +126,7 @@ public class UserResource {
 
         String role = request.role != null ? request.role : ROLE_VIEWER;
         if (!isValidRole(role)) {
-            return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(ERR_INVALID_ROLE)
-                    .build();
+            return Response.status(Response.Status.BAD_REQUEST).entity(ERR_INVALID_ROLE).build();
         }
 
         GnmUser user = new GnmUser();
@@ -115,18 +138,26 @@ public class UserResource {
         user.enabled = true;
         user.persist();
 
+        auditService.recordSuccess(
+                "USER_CREATE",
+                "USER",
+                user.id != null ? user.id.toString() : user.username,
+                java.util.Map.of("username", user.username, "role", user.role),
+                httpRequest);
+
         return Response.status(Response.Status.CREATED).entity(UserDto.from(user)).build();
     }
 
     @PUT
     @Path("/{id}")
     @Transactional
-    public Response updateUser(@PathParam("id") UUID id, UpdateUserRequest request) {
+    public Response updateUser(
+            @PathParam("id") UUID id,
+            @Valid UpdateUserRequest request,
+            @Context HttpServerRequest httpRequest) {
         GnmUser user = GnmUser.findById(id);
         if (user == null) {
-            return Response.status(Response.Status.NOT_FOUND)
-                    .entity(ERR_USER_NOT_FOUND)
-                    .build();
+            return Response.status(Response.Status.NOT_FOUND).entity(ERR_USER_NOT_FOUND).build();
         }
 
         if (request.displayName != null) {
@@ -139,26 +170,42 @@ public class UserResource {
                         .entity(ERR_INVALID_ROLE)
                         .build();
             }
-            user.role = request.role;
+            if (!request.role.equals(user.role)) {
+                user.role = request.role;
+                user.tokenVersion++;
+            }
         }
 
         if (request.enabled != null) {
+            if (Boolean.FALSE.equals(request.enabled) && user.enabled) {
+                user.tokenVersion++;
+            }
             user.enabled = request.enabled;
         }
 
         user.persist();
+        auditService.recordSuccess(
+                "USER_UPDATE",
+                "USER",
+                user.id.toString(),
+                java.util.Map.of(
+                        "username", user.username,
+                        "role", user.role,
+                        "enabled", user.enabled),
+                httpRequest);
         return Response.ok(UserDto.from(user)).build();
     }
 
     @DELETE
     @Path("/{id}")
     @Transactional
-    public Response deleteUser(@PathParam("id") UUID id, @HeaderParam("Authorization") String authHeader) {
+    public Response deleteUser(
+            @PathParam("id") UUID id,
+            @HeaderParam("Authorization") String authHeader,
+            @Context HttpServerRequest httpRequest) {
         GnmUser user = GnmUser.findById(id);
         if (user == null) {
-            return Response.status(Response.Status.NOT_FOUND)
-                    .entity(ERR_USER_NOT_FOUND)
-                    .build();
+            return Response.status(Response.Status.NOT_FOUND).entity(ERR_USER_NOT_FOUND).build();
         }
 
         // Prevent deleting the last admin
@@ -169,19 +216,27 @@ public class UserResource {
                     .build();
         }
 
+        String deletedUsername = user.username;
         user.delete();
+        auditService.recordSuccess(
+                "USER_DELETE",
+                "USER",
+                id.toString(),
+                java.util.Map.of("username", deletedUsername),
+                httpRequest);
         return Response.noContent().build();
     }
 
     @PUT
     @Path("/{id}/reset-password")
     @Transactional
-    public Response resetPassword(@PathParam("id") UUID id, ResetPasswordRequest request) {
+    public Response resetPassword(
+            @PathParam("id") UUID id,
+            @Valid ResetPasswordRequest request,
+            @Context HttpServerRequest httpRequest) {
         GnmUser user = GnmUser.findById(id);
         if (user == null) {
-            return Response.status(Response.Status.NOT_FOUND)
-                    .entity(ERR_USER_NOT_FOUND)
-                    .build();
+            return Response.status(Response.Status.NOT_FOUND).entity(ERR_USER_NOT_FOUND).build();
         }
 
         if (request == null || request.newPassword == null || request.newPassword.isBlank()) {
@@ -190,7 +245,7 @@ public class UserResource {
                     .build();
         }
 
-        if (request.newPassword.length() < 8) {
+        if (request.newPassword.length() < 8 || request.newPassword.length() > 128) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(ERR_PASSWORD_MIN_LENGTH)
                     .build();
@@ -198,7 +253,15 @@ public class UserResource {
 
         user.passwordHash = passwordService.hashPassword(request.newPassword);
         user.mustChangePassword = true;
+        user.tokenVersion++;
         user.persist();
+
+        auditService.recordSuccess(
+                "USER_RESET_PASSWORD",
+                "USER",
+                user.id.toString(),
+                java.util.Map.of("username", user.username, "tokenVersion", user.tokenVersion),
+                httpRequest);
 
         return Response.ok(UserDto.from(user)).build();
     }
@@ -208,7 +271,8 @@ public class UserResource {
     }
 
     @Inject
-    public UserResource(PasswordService passwordService) {
+    public UserResource(PasswordService passwordService, AuditService auditService) {
         this.passwordService = passwordService;
+        this.auditService = auditService;
     }
 }

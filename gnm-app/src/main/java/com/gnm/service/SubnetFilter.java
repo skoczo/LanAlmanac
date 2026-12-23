@@ -1,10 +1,9 @@
 package com.gnm.service;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import java.net.InetAddress;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
-
-import java.net.InetAddress;
 
 @ApplicationScoped
 public class SubnetFilter {
@@ -18,8 +17,45 @@ public class SubnetFilter {
         return subnetConfig != null ? subnetConfig.trim() : "";
     }
 
+    /**
+     * Validates comma-separated IP/CIDR entries, throwing {@link IllegalArgumentException} on
+     * malformed entries.
+     */
+    public static void validateSubnetConfig(String config) {
+        if (config == null || config.isBlank()) {
+            return;
+        }
+        for (String raw : config.split(",")) {
+            String token = raw.trim();
+            if (token.isEmpty()) {
+                throw new IllegalArgumentException("empty subnet entry");
+            }
+            String[] parts = token.split("/", -1);
+            if (parts.length > 2) {
+                throw new IllegalArgumentException("invalid CIDR syntax");
+            }
+            try {
+                InetAddress addr = InetAddress.getByName(parts[0]);
+                int maxPrefix = addr.getAddress().length * 8;
+                if (parts.length == 2) {
+                    int prefix = Integer.parseInt(parts[1]);
+                    if (prefix < 0 || prefix > maxPrefix) {
+                        throw new IllegalArgumentException("CIDR prefix out of range");
+                    }
+                }
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("invalid IP address in subnet config", e);
+            }
+        }
+    }
+
     public boolean isIpInSubnet(String ipStr) {
-        if (ipStr == null || ipStr.isBlank() || "0.0.0.0".equals(ipStr) || "255.255.255.255".equals(ipStr)) {
+        if (ipStr == null
+                || ipStr.isBlank()
+                || "0.0.0.0".equals(ipStr)
+                || "255.255.255.255".equals(ipStr)) {
             return false;
         }
 

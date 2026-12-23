@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useAuth } from '../lib/auth/auth-context'
-import { Server, ShieldAlert, Wifi, WifiOff, LockOpen, PieChart as PieChartIcon } from 'lucide-react'
+import { Server, ShieldAlert, Wifi, WifiOff, LockOpen, PieChart as PieChartIcon, Activity } from 'lucide-react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { DiscoveryDashboardWidget } from '../components/discovery/DiscoveryDashboardWidget'
+import { NetworkHealthSummarySchema, NetworkHealthSummaryDto, parseApiResponse } from '../lib/api/schemas'
 
 
 
@@ -32,18 +33,23 @@ export const Dashboard: React.FC = () => {
 
   const [appMode, setAppMode] = useState<string>('DISCOVERY')
   const [threats, setThreats] = useState<ThreatEvent[]>([])
+  const [healthSummary, setHealthSummary] = useState<NetworkHealthSummaryDto | null>(null)
 
   useEffect(() => {
     Promise.all([
       apiClient<Device[]>('/api/devices'),
       apiClient<{ key: string; value: string }[]>('/api/settings').catch(() => []),
-      apiClient<ThreatEvent[]>('/api/threats').catch(() => [])
+      apiClient<ThreatEvent[]>('/api/threats').catch(() => []),
+      apiClient<unknown>('/api/analytics/health')
+        .then((res) => parseApiResponse(NetworkHealthSummarySchema, res, 'analytics/health'))
+        .catch(() => null),
     ])
-      .then(([devRes, setRes, threatRes]) => {
+      .then(([devRes, setRes, threatRes, analyticsRes]) => {
         setDevices(devRes)
         const modeSetting = setRes.find((s) => s.key === 'APP_MODE')
         if (modeSetting) setAppMode(modeSetting.value)
         setThreats(threatRes)
+        setHealthSummary(analyticsRes)
         setLoading(false)
       })
       .catch((err) => {
@@ -356,6 +362,33 @@ export const Dashboard: React.FC = () => {
             <span>Passive mDNS Listener: <b className="text-accent-success">RUNNING</b></span>
           </div>
         </div>
+
+        {healthSummary && (
+          <div className="bg-bg-surface border border-border-subtle rounded-2xl p-6 shadow-lg space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm tracking-tight flex items-center gap-2 text-text-primary">
+                <Activity className="w-4 h-4 text-accent-primary" /> Fleet Health &amp; Flap Detection
+              </h3>
+              <span className="text-xs font-mono text-accent-success">
+                Uptime: {healthSummary.fleetUptimePercent.toFixed(1)}%
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-bg-surface-raised border border-border-subtle">
+                <p className="text-[10px] text-text-muted uppercase font-semibold">Database</p>
+                <p className="font-mono font-bold text-accent-success mt-1">{healthSummary.subsystems.database}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-bg-surface-raised border border-border-subtle">
+                <p className="text-[10px] text-text-muted uppercase font-semibold">Credential Vault</p>
+                <p className="font-mono font-bold text-text-primary mt-1">{healthSummary.subsystems.vault}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-bg-surface-raised border border-border-subtle">
+                <p className="text-[10px] text-text-muted uppercase font-semibold">Flapping Devices (24h)</p>
+                <p className="font-mono font-bold text-accent-warning mt-1">{healthSummary.flappingDevices.length}</p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
     </div>

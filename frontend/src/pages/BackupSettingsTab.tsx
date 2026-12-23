@@ -10,7 +10,7 @@ export const BackupSettingsTab = () => {
   const [isRestoring, setIsRestoring] = useState(false)
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null)
 
-  const getAuthToken = () => token || localStorage.getItem('gnm_token')
+  const getAuthToken = () => token || sessionStorage.getItem('gnm_token')
 
   const handleBackup = () => {
     if (!backupPassword) {
@@ -19,12 +19,14 @@ export const BackupSettingsTab = () => {
     }
 
     const authToken = getAuthToken()
-    const url = `/api/backup/download?password=${encodeURIComponent(backupPassword)}`
-    
-    fetch(url, {
+
+    fetch('/api/backup/download', {
+      method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
-      }
+      },
+      body: JSON.stringify({ password: backupPassword })
     })
     .then(async response => {
       if (!response.ok) {

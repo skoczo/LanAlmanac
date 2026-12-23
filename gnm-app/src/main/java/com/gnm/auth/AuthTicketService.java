@@ -26,7 +26,8 @@ public class AuthTicketService {
         return issue(username, roles, purpose, resourceId, DEFAULT_TTL);
     }
 
-    public AuthTicket issue(String username, Set<String> roles, String purpose, String resourceId, Duration ttl) {
+    public AuthTicket issue(
+            String username, Set<String> roles, String purpose, String resourceId, Duration ttl) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Username is required");
         }
@@ -38,19 +39,20 @@ public class AuthTicketService {
         secureRandom.nextBytes(randomBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes);
 
-        String normalizedResource = (resourceId == null || resourceId.isBlank()) ? "" : resourceId.trim();
+        String normalizedResource =
+                (resourceId == null || resourceId.isBlank()) ? "" : resourceId.trim();
         Set<String> roleCopy = roles == null ? Set.of() : Set.copyOf(roles);
         Instant expiresAt = Instant.now().plus(ttl != null ? ttl : DEFAULT_TTL);
 
-        AuthTicket ticket = new AuthTicket(token, username, roleCopy, purpose, normalizedResource, expiresAt);
+        AuthTicket ticket =
+                new AuthTicket(token, username, roleCopy, purpose, normalizedResource, expiresAt);
         tickets.put(token, ticket);
         return ticket;
     }
 
-    /**
-     * Atomically consumes and validates a single-use ticket.
-     */
-    public Optional<AuthTicket> consume(String token, String expectedPurpose, String expectedResourceId) {
+    /** Atomically consumes and validates a single-use ticket. */
+    public Optional<AuthTicket> consume(
+            String token, String expectedPurpose, String expectedResourceId) {
         if (token == null || token.isBlank() || expectedPurpose == null) {
             return Optional.empty();
         }
@@ -68,9 +70,10 @@ public class AuthTicketService {
             return Optional.empty();
         }
 
-        String normalizedExpected = (expectedResourceId == null || expectedResourceId.isBlank())
-                ? ""
-                : expectedResourceId.trim();
+        String normalizedExpected =
+                (expectedResourceId == null || expectedResourceId.isBlank())
+                        ? ""
+                        : expectedResourceId.trim();
         if (!Objects.equals(normalizedExpected, ticket.resourceId())) {
             return Optional.empty();
         }

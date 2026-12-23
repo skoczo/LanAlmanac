@@ -1,23 +1,30 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import {
   createRootRoute,
   createRoute,
   createRouter,
   RouterProvider,
-  Outlet
+  Outlet,
+  useNavigate
 } from '@tanstack/react-router'
 import { AuthProvider, useAuth } from './lib/auth/auth-context'
 import { VaultProvider } from './lib/vault/vault-context'
 import { Layout } from './components/Layout'
 import { ChangePasswordModal } from './components/ChangePasswordModal'
 import { Login } from './pages/Login'
-import { Dashboard } from './pages/Dashboard'
-import { Devices } from './pages/Devices'
-import { DeviceDetail } from './pages/DeviceDetail'
-import { Topology } from './pages/Topology'
-import { Vault } from './pages/Vault'
-import { Alerts } from './pages/Alerts'
-import { Settings } from './pages/Settings'
+
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const Devices = lazy(() => import('./pages/Devices').then((m) => ({ default: m.Devices })))
+const DeviceDetail = lazy(() => import('./pages/DeviceDetail').then((m) => ({ default: m.DeviceDetail })))
+const Topology = lazy(() => import('./pages/Topology').then((m) => ({ default: m.Topology })))
+const Vault = lazy(() => import('./pages/Vault').then((m) => ({ default: m.Vault })))
+const Alerts = lazy(() => import('./pages/Alerts').then((m) => ({ default: m.Alerts })))
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
+const VulnerabilitiesPage = lazy(() =>
+  import('./pages/VulnerabilitiesPage').then((m) => ({ default: m.VulnerabilitiesPage }))
+)
+const TerminalPage = lazy(() => import('./pages/TerminalPage').then((m) => ({ default: m.TerminalPage })))
+const AuditLog = lazy(() => import('./pages/AuditLog').then((m) => ({ default: m.AuditLog })))
 
 // 1. Root Router Guard Component
 const RootComponent = () => {
@@ -31,7 +38,9 @@ const RootComponent = () => {
     <VaultProvider>
       {mustChangePassword && <ChangePasswordModal />}
       <Layout>
-        <Outlet />
+        <Suspense fallback={<div className="p-8 text-sm text-text-secondary">Loading view...</div>}>
+          <Outlet />
+        </Suspense>
       </Layout>
     </VaultProvider>
   )
@@ -72,12 +81,10 @@ const vaultRoute = createRoute({
   component: Vault
 })
 
-import { useNavigate } from '@tanstack/react-router'
-
 const LoginRedirect = () => {
   const navigate = useNavigate()
   useEffect(() => {
-    navigate({ to: '/', replace: true })
+    void navigate({ to: '/', replace: true })
   }, [navigate])
   return null
 }
@@ -94,10 +101,28 @@ const alertsRoute = createRoute({
   component: Alerts
 })
 
+const vulnerabilitiesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/vulnerabilities',
+  component: VulnerabilitiesPage
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
   component: Settings
+})
+
+const terminalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/terminal/$deviceId/$credId',
+  component: TerminalPage
+})
+
+const auditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/audit',
+  component: AuditLog
 })
 
 const routeTree = rootRoute.addChildren([
@@ -107,7 +132,10 @@ const routeTree = rootRoute.addChildren([
   topologyRoute,
   vaultRoute,
   alertsRoute,
+  vulnerabilitiesRoute,
   settingsRoute,
+  auditRoute,
+  terminalRoute,
   loginRoute
 ])
 

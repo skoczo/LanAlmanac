@@ -8,16 +8,18 @@ import jakarta.enterprise.event.Observes;
 public class SpaRoutingFilter {
 
     public void init(@Observes Router router) {
-        router.get().handler(rc -> {
-            String path = rc.request().path();
-            if (!path.startsWith("/api") &&
-                !path.startsWith("/q/") &&
-                !path.startsWith("/ws") &&
-                !path.contains(".")) {
-                rc.reroute("/index.html");
-            } else {
-                rc.next();
-            }
-        });
+        router.get()
+                .handler(
+                        rc -> {
+                            String path = rc.request().path();
+                            if (!path.startsWith("/api")
+                                    && !path.startsWith("/q/")
+                                    && !path.startsWith("/ws")
+                                    && !path.contains(".")) {
+                                rc.reroute("/index.html");
+                            } else {
+                                rc.next();
+                            }
+                        });
     }
 }

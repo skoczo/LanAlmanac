@@ -13,9 +13,12 @@ import {
   Wifi,
   X,
   ShieldAlert,
-  Settings
+  Settings,
+  FileClock
 } from 'lucide-react'
 import { VaultUnsealModal } from './VaultUnsealModal'
+import { FirstRunSetupBanner } from './FirstRunSetupBanner'
+import { ErrorBoundary } from './ErrorBoundary'
 
 interface ToastMessage {
   id: string
@@ -25,7 +28,7 @@ interface ToastMessage {
 }
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, logout } = useAuth()
+  const { user, logout, apiClient } = useAuth()
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [notificationHistory, setNotificationHistory] = useState<ToastMessage[]>([])
@@ -33,89 +36,98 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navigate = useNavigate()
 
   useEffect(() => {
-    // Determine WebSocket URL dynamically (using same hostname/port)
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const host = window.location.host
-    const wsUrl = `${protocol}//${host}/ws/events`
-    
-    LOG_ws_connect(wsUrl)
-    
-    let ws: WebSocket
+    let ws: WebSocket | undefined
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+    let cancelled = false
 
-    const connect = () => {
-      ws = new WebSocket(wsUrl)
+    const connect = async () => {
+      try {
+        const { ticket } = await apiClient<{ ticket: string }>('/api/auth/ticket', {
+          method: 'POST',
+          body: JSON.stringify({ purpose: 'ws-events', resourceId: null })
+        })
+        if (cancelled) return
 
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data)
-          const isAlarm = data.type === 'ALARM';
-          const isActivity = data.type === 'ACTIVITY';
-          
-          if (isActivity) {
-            // Activity events (PASSIVE_HEARTBEAT, TARGETED_SCAN, etc) happen frequently.
-            // They are handled by LiveDiscoveryFeed. Do not spam the main notification toasts.
-            return;
-          }
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const host = window.location.host
+        const wsUrl = `${protocol}//${host}/ws/events?ticket=${encodeURIComponent(ticket)}`
+        LOG_ws_connect(wsUrl)
+        ws = new WebSocket(wsUrl)
 
-          let title = 'Status Update';
-          let text = `${data.displayName} (${data.ipAddress}) is now ${data.status}`;
-          
-          if (isAlarm) {
-            title = 'Security Alert';
-            text = data.message;
-          } else if (data.type === 'NEW_DEVICE') {
-            title = 'New Host Discovered';
-          }
-
-          const newToast: ToastMessage = {
-            id: Math.random().toString(),
-            type: data.type,
-            title: title,
-            text: text
-          }
-          
-          setToasts((prev) => {
-            // Deduplicate identical toasts (e.g. from React Strict Mode double-connections)
-            if (prev.some(t => t.text === newToast.text && t.type === newToast.type)) {
-              return prev;
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data)
+            const isAlarm = data.type === 'ALARM';
+            const isActivity = data.type === 'ACTIVITY';
+            
+            if (isActivity) {
+              return;
             }
-            return [...prev, newToast];
-          })
-          setNotificationHistory((prev) => {
-            if (prev.some(t => t.text === newToast.text && t.type === newToast.type)) {
-              return prev;
-            }
-            return [newToast, ...prev].slice(0, 50); // Keep last 50
-          })
 
-          // Configurable timeout: 15 seconds for alarms, 4.5 seconds for status updates
-          const timeoutDuration = isAlarm ? 15000 : 4500;
-          setTimeout(() => {
-            setToasts((prev) => prev.filter((t) => t.id !== newToast.id))
-          }, timeoutDuration)
-        } catch (err) {
-          console.error('Failed to parse WebSocket message', err)
+            let title = 'Status Update';
+            let text = `${data.displayName} (${data.ipAddress}) is now ${data.status}`;
+            
+            if (isAlarm) {
+              title = 'Security Alert';
+              text = data.message;
+            } else if (data.type === 'NEW_DEVICE') {
+              title = 'New Host Discovered';
+            }
+
+            const newToast: ToastMessage = {
+              id: Math.random().toString(),
+              type: data.type,
+              title: title,
+              text: text
+            }
+            
+            setToasts((prev) => {
+              if (prev.some(t => t.text === newToast.text && t.type === newToast.type)) {
+                return prev;
+              }
+              return [...prev, newToast];
+            })
+            setNotificationHistory((prev) => {
+              if (prev.some(t => t.text === newToast.text && t.type === newToast.type)) {
+                return prev;
+              }
+              return [newToast, ...prev].slice(0, 50);
+            })
+
+            const timeoutDuration = isAlarm ? 15000 : 4500;
+            setTimeout(() => {
+              setToasts((prev) => prev.filter((t) => t.id !== newToast.id))
+            }, timeoutDuration)
+          } catch (err) {
+            console.error('Failed to parse WebSocket message', err)
+          }
         }
-      }
 
-      ws.onclose = () => {
-        // Attempt reconnect after 3 seconds if disconnected
-        reconnectTimer = setTimeout(connect, 3000)
-      }
+        ws.onclose = () => {
+          if (!cancelled) {
+            reconnectTimer = setTimeout(() => { void connect() }, 3000)
+          }
+        }
 
-      ws.onerror = (err) => {
-        console.error('WebSocket error occurred', err)
+        ws.onerror = (err) => {
+          console.error('WebSocket error occurred', err)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Failed to obtain events WebSocket ticket', err)
+          reconnectTimer = setTimeout(() => { void connect() }, 5000)
+        }
       }
     }
 
-    connect()
+    void connect()
 
     return () => {
+      cancelled = true
       if (ws) ws.close()
       clearTimeout(reconnectTimer)
     }
-  }, [])
+  }, [apiClient])
 
   const LOG_ws_connect = (url: string) => {
     console.log(`Connecting to events WebSocket stream: ${url}`)
@@ -125,17 +137,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }
 
-  const handleLogout = () => {
-    logout()
-    navigate({ to: '/login' })
+  const handleLogout = async () => {
+    await logout()
+    void navigate({ to: '/login' })
   }
+
+  const isAdmin = Boolean(user?.roles?.includes('gnm-admin'))
 
   const menuItems = [
     { name: 'Dashboard', icon: LayoutDashboard, path: '/' },
     { name: 'Devices', icon: Server, path: '/devices' },
     { name: 'Network Map', icon: Network, path: '/topology' },
+    { name: 'Vulnerabilities', icon: ShieldAlert, path: '/vulnerabilities' },
     { name: 'Vault', icon: KeyRound, path: '/vault' },
-    { name: 'Alerts', icon: ShieldAlert, path: '/alerts' },
+    { name: 'Alerts', icon: Bell, path: '/alerts' },
+    ...(isAdmin ? [{ name: 'Audit Log', icon: FileClock, path: '/audit' }] : []),
     { name: 'Settings', icon: Settings, path: '/settings' },
   ]
 
@@ -280,7 +296,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
         {/* Dynamic Route Content */}
         <main className="flex-1 overflow-y-auto p-8 relative">
-          {children}
+          <FirstRunSetupBanner />
+          <ErrorBoundary>
+            {children}
+          </ErrorBoundary>
         </main>
       </div>
 

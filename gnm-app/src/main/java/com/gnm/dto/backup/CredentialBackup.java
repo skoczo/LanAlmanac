@@ -1,8 +1,8 @@
 package com.gnm.dto.backup;
 
+import com.gnm.model.enums.CredentialType;
 import java.time.Instant;
 import java.util.UUID;
-import com.gnm.model.enums.CredentialType;
 
 public class CredentialBackup {
     public UUID id;

@@ -1,25 +1,27 @@
 package com.gnm.fingerprint.probes;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import java.net.InetAddress;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
- * Standard Java SDK Reverse DNS Lookup Probe.
- * <p>
- * Uses {@link InetAddress#getCanonicalHostName()} to attempt reverse PTR resolution via system default DNS resolvers.
- * Scheduled with priority 100 as a general fallback when specialized JNDI, mDNS, or NetBIOS probes have not yet resolved a hostname.
- * Executes asynchronously within an executor task to enforce a strict timeout constraint on OS DNS lookups.
+ * Fallback System Reverse DNS & {@code /etc/hosts} Lookup Probe.
+ *
+ * <p>Resolves hostnames from {@code /etc/hosts} and remaining {@code /etc/resolv.conf} nameservers
+ * (including local stub resolvers such as Docker's {@code 127.0.0.11} or {@code systemd-resolved}
+ * {@code 127.0.0.53}) using pure-Java UDP sockets ({@link DirectDnsPtrClient}) rather than {@code
+ * InetAddress.getCanonicalHostName()}, avoiding native JNI {@code getnameinfo()} calls that pin
+ * Java 21 virtual-thread carrier threads. Priority 100.
  */
 @ApplicationScoped
 public class JdkReverseLookupProbe implements NetworkProbe {
-    private static final ExecutorService EXECUTOR = Executors.newCachedThreadPool();
+    private static final Path ETC_HOSTS = Path.of("/etc/hosts");
+    private static final Path RESOLV_CONF = Path.of("/etc/resolv.conf");
 
     @Override
     public int getTimeoutMs() {
-        return 2000;
+        return 1000;
     }
 
     @Override
@@ -29,15 +31,60 @@ public class JdkReverseLookupProbe implements NetworkProbe {
 
     @Override
     public void execute(ProbeContext context) throws Exception {
-        InetAddress addr = InetAddress.getByName(context.getIpAddress());
+        String ip = context.getIpAddress();
+        if (ip == null || ip.isBlank()) {
+            return;
+        }
 
-        // Submit reverse DNS lookup with a 2-second timeout to prevent blocking thread execution
-        String host = EXECUTOR.submit(() -> addr.getCanonicalHostName()).get(2000, TimeUnit.MILLISECONDS);
-        // Ensure returned host is valid and not just the raw IP string
-        if (host != null && !host.equals(context.getIpAddress()) && !host.isEmpty()) {
-            context.setResolvedHostname(host);
+        String hostsMatch = resolveFromEtcHosts(ip);
+        if (hostsMatch != null) {
+            context.setResolvedHostname(hostsMatch);
+            return;
+        }
+
+        if (!Files.isReadable(RESOLV_CONF)) {
+            return;
+        }
+        for (String rawLine : Files.readAllLines(RESOLV_CONF)) {
+            String line = rawLine.trim();
+            if (!line.startsWith("nameserver ")) {
+                continue;
+            }
+            String ns = line.substring("nameserver ".length()).trim();
+            if (ns.isEmpty() || ns.equals(ip) || ns.contains(":")) {
+                continue;
+            }
+            String resolved = DirectDnsPtrClient.resolvePtr(ip, ns, 500);
+            if (resolved != null && !resolved.isBlank() && !resolved.equals(ip)) {
+                context.setResolvedHostname(resolved);
+                return;
+            }
         }
     }
 
+    static String resolveFromEtcHosts(String targetIp) {
+        if (!Files.isReadable(ETC_HOSTS)) {
+            return null;
+        }
+        try {
+            for (String rawLine : Files.readAllLines(ETC_HOSTS)) {
+                int comment = rawLine.indexOf('#');
+                String line = (comment >= 0 ? rawLine.substring(0, comment) : rawLine).trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                String[] tokens = line.split("\\s+");
+                if (tokens.length >= 2 && targetIp.equals(tokens[0])) {
+                    String candidate = tokens[1].trim();
+                    if (!candidate.isEmpty()
+                            && !DirectDnsPtrClient.isSyntheticIpEchoHostname(targetIp, candidate)) {
+                        return candidate;
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // Best-effort /etc/hosts fallback
+        }
+        return null;
+    }
 }
-

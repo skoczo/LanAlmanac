@@ -1,5 +1,10 @@
 package com.gnm.resource;
 
+import com.gnm.discovery.NetworkSightingQueue;
+import com.gnm.fingerprint.FingerprintEngine;
+import com.gnm.model.FingerprintVector;
+import com.gnm.model.NetworkIdentity;
+import com.gnm.model.PhysicalDevice;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -14,12 +19,6 @@ import java.lang.management.ThreadMXBean;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import com.gnm.discovery.NetworkSightingQueue;
-import com.gnm.fingerprint.FingerprintEngine;
-import com.gnm.model.FingerprintVector;
-import com.gnm.model.NetworkIdentity;
-import com.gnm.model.PhysicalDevice;
 
 @Path("/api/diagnostics")
 @Produces(MediaType.APPLICATION_JSON)
@@ -95,7 +94,8 @@ public class DiagnosticsResource {
     }
 
     @Inject
-    public DiagnosticsResource(NetworkSightingQueue sightingQueue, FingerprintEngine fingerprintEngine) {
+    public DiagnosticsResource(
+            NetworkSightingQueue sightingQueue, FingerprintEngine fingerprintEngine) {
         this.sightingQueue = sightingQueue;
         this.fingerprintEngine = fingerprintEngine;
     }

@@ -1,0 +1,12 @@
+title = "LanAlmanac Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow dummy local/test fixture placeholders and runtime Java PEM encoder code"
+regexes = [
+    '''^0123456789abcdef0123456789abcdef$''',
+    '''^dev-only-local-pkg-worker-secret-32b!$''',
+    '''Base64\.getMimeEncoder''',
+]

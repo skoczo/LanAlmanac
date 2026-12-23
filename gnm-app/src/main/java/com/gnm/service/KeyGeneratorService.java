@@ -1,10 +1,8 @@
 package com.gnm.service;
 
+import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
-import io.quarkus.runtime.StartupEvent;
-import org.jboss.logging.Logger;
-
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
@@ -12,6 +10,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import org.jboss.logging.Logger;
 
 @ApplicationScoped
 public class KeyGeneratorService {
@@ -42,17 +41,21 @@ public class KeyGeneratorService {
                 KeyPair kp = kpg.generateKeyPair();
 
                 // Format Private Key as PKCS#8 PEM
-                String privateKeyPem = "-----BEGIN PRIVATE KEY-----\n" +
-                        Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(kp.getPrivate().getEncoded()) +
-                        "\n-----END PRIVATE KEY-----\n";
+                String privateKeyPem =
+                        "-----BEGIN PRIVATE KEY-----\n"
+                                + Base64.getMimeEncoder(64, new byte[] {'\n'})
+                                        .encodeToString(kp.getPrivate().getEncoded())
+                                + "\n-----END PRIVATE KEY-----\n";
 
                 // Format Public Key as X.509 PEM
-                String publicKeyPem = "-----BEGIN PUBLIC KEY-----\n" +
-                        Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(kp.getPublic().getEncoded()) +
-                        "\n-----END PUBLIC KEY-----\n";
+                String publicKeyPem =
+                        "-----BEGIN PUBLIC KEY-----\n"
+                                + Base64.getMimeEncoder(64, new byte[] {'\n'})
+                                        .encodeToString(kp.getPublic().getEncoded())
+                                + "\n-----END PUBLIC KEY-----\n";
 
                 try (FileWriter privateWriter = new FileWriter(privateKeyFile);
-                     FileWriter publicWriter = new FileWriter(publicKeyFile)) {
+                        FileWriter publicWriter = new FileWriter(publicKeyFile)) {
                     privateWriter.write(privateKeyPem);
                     publicWriter.write(publicKeyPem);
                 }
