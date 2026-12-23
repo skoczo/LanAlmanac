@@ -63,7 +63,7 @@ dependencies {
     testImplementation("io.rest-assured:rest-assured")
     testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.quarkus:quarkus-jacoco")
-    testImplementation("org.testcontainers:testcontainers:1.20.1")
+    testImplementation("org.testcontainers:testcontainers:2.0.5")
     testImplementation("org.testcontainers:junit-jupiter:1.20.1")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.3.0")
     testImplementation("net.jqwik:jqwik:1.9.1")
