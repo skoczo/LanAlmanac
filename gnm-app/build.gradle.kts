@@ -5,7 +5,7 @@ plugins {
     checkstyle
     pmd
     id("io.quarkus") version "3.38.1"
-    id("info.solidsoft.pitest") version "1.15.0"
+    id("info.solidsoft.pitest") version "1.19.0"
 }
 
 repositories {
