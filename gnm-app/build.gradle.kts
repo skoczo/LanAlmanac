@@ -49,7 +49,7 @@ dependencies {
     implementation("org.pcap4j:pcap4j-packetfactory-static:1.8.2")
     
     // SNMP support for Network Topology Mapping
-    implementation("org.snmp4j:snmp4j:3.7.7")
+    implementation("org.snmp4j:snmp4j:3.13.2")
     
     // Cryptography
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
