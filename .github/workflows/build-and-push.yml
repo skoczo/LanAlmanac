@@ -51,7 +51,7 @@ jobs:
 
       - name: Build and push Docker image
         id: build_push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: ${{ github.event_name != 'pull_request' }}
@@ -180,7 +180,7 @@ jobs:
       - name: Build and push pkg-worker Docker image
         if: steps.check_worker.outputs.exists == 'true'
         id: worker_build_push
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: ./gnm-pkg-worker
           file: ./gnm-pkg-worker/Dockerfile
