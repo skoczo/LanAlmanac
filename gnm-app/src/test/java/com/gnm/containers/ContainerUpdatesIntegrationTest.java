@@ -205,15 +205,16 @@ class ContainerUpdatesIntegrationTest {
         ContainerReleaseNotesCache.deleteAll();
         TrustedTlsCertificate.deleteAll();
 
-        if (!vaultEngine.isUnsealed()) {
-            if (!vaultEngine.unsealVault("TestVaultPassphrase123!".toCharArray())) {
-                try {
-                    Files.deleteIfExists(Path.of("keys/.vault_master"));
-                } catch (Exception ignored) {
-                    // Best-effort cleanup of stale test key file
-                }
-                vaultEngine.initializeVault("TestVaultPassphrase123!".toCharArray());
+        if (!vaultEngine.isInitialized()) {
+            vaultEngine.initializeVault("TestVaultPassphrase123!".toCharArray());
+        } else if (!vaultEngine.isUnsealed()
+                && !vaultEngine.unsealVault("TestVaultPassphrase123!".toCharArray())) {
+            try {
+                Files.deleteIfExists(Path.of("keys/.vault_master"));
+            } catch (Exception ignored) {
+                // Best-effort cleanup of stale test key file
             }
+            vaultEngine.initializeVault("TestVaultPassphrase123!".toCharArray());
         }
     }
 
