@@ -69,6 +69,8 @@ class ContainerUpdatesIntegrationTest {
     @Inject ContainerUpdateOrchestrator orchestrator;
     @Inject ContainerUpdateScheduler scheduler;
     @Inject ChangelogService changelogService;
+    @Inject com.gnm.containers.tls.TlsTrustService tlsTrustService;
+    @Inject com.gnm.containers.provider.PortainerSourceProvider portainerSourceProvider;
     @Inject com.gnm.containers.provider.PortainerDiscoveryService portainerDiscoveryService;
     @InjectMock PkgWorkerClient pkgWorkerClient;
 
@@ -873,6 +875,121 @@ class ContainerUpdatesIntegrationTest {
                         .path("id");
         markSourceDue(UUID.fromString(dueSourceId));
         scheduler.pollDueSources();
+    }
+
+    @Test
+    @TestSecurity(user = "admin", roles = "gnm-admin")
+    void coversPkgWorkerTlsFallbackForPortainerEmptyIssuerCerts() {
+        var workerCert =
+                new OciWorkerDtos.WorkerPeerCertDto(
+                        "192.168.1.177",
+                        9443,
+                        "AA:BB:CC:DD",
+                        "(empty)",
+                        "(empty)",
+                        "192.168.1.177",
+                        Instant.now().minusSeconds(3600),
+                        Instant.now().plusSeconds(3600),
+                        "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n",
+                        false);
+
+        // 1. TlsTrustService.inspectViaPkgWorker + getPinnedFingerprints
+        when(pkgWorkerClient.inspectTlsCertificate("192.168.1.177", 9443)).thenReturn(workerCert);
+        var inspected = tlsTrustService.inspectViaPkgWorker("192.168.1.177", 9443);
+        assertEquals("AA:BB:CC:DD", inspected.orElseThrow().sha256Fingerprint());
+        assertEquals(0, tlsTrustService.getPinnedFingerprints("192.168.1.177", 9443).size());
+
+        // 2. PortainerSourceProvider.executeGetViaPkgWorker: ENDPOINTS & CONTAINERS success
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(new OciWorkerDtos.PortainerQueryResponse(200, "[]", null, null));
+        String endpointsJson =
+                portainerSourceProvider.executeGetViaPkgWorker(
+                        "https://192.168.1.177:9443",
+                        java.net.URI.create("https://192.168.1.177:9443/api/endpoints"),
+                        "/api/endpoints",
+                        "ptr_key".getBytes(StandardCharsets.UTF_8));
+        assertEquals("[]", endpointsJson);
+
+        String containersJson =
+                portainerSourceProvider.executeGetViaPkgWorker(
+                        "https://192.168.1.177:9443",
+                        java.net.URI.create(
+                                "https://192.168.1.177:9443/api/endpoints/1/docker/containers/json?all=true"),
+                        "/api/endpoints/1/docker/containers/json?all=true",
+                        null);
+        assertEquals("[]", containersJson);
+
+        // 3. PortainerSourceProvider.executeGetViaPkgWorker: untrusted cert, error, and HTTP 500
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(
+                        new OciWorkerDtos.PortainerQueryResponse(0, null, workerCert, "untrusted"));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () ->
+                        portainerSourceProvider.executeGetViaPkgWorker(
+                                "https://192.168.1.177:9443",
+                                java.net.URI.create("https://192.168.1.177:9443/api/endpoints"),
+                                "/api/endpoints",
+                                null));
+
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(
+                        new OciWorkerDtos.PortainerQueryResponse(0, null, null, "dial timeout"));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () ->
+                        portainerSourceProvider.executeGetViaPkgWorker(
+                                "https://192.168.1.177:9443",
+                                java.net.URI.create("https://192.168.1.177:9443/api/endpoints"),
+                                "/api/endpoints",
+                                null));
+
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(new OciWorkerDtos.PortainerQueryResponse(500, "err", null, null));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalStateException.class,
+                () ->
+                        portainerSourceProvider.executeGetViaPkgWorker(
+                                "https://192.168.1.177:9443",
+                                java.net.URI.create("https://192.168.1.177:9443/api/endpoints"),
+                                "/api/endpoints",
+                                null));
+
+        // 4. PortainerDiscoveryService.probeViaPkgWorker: untrusted cert & confirmed Portainer
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(
+                        new OciWorkerDtos.PortainerQueryResponse(0, null, workerCert, "untrusted"));
+        var untrustedCand =
+                portainerDiscoveryService.probeViaPkgWorker(
+                        UUID.randomUUID(),
+                        "bl3-portainer",
+                        "192.168.1.177",
+                        9443,
+                        "https://192.168.1.177:9443",
+                        false);
+        assertEquals(
+                com.gnm.containers.model.TlsVerificationStatus.UNTRUSTED_CERT,
+                untrustedCand.orElseThrow().tlsStatus());
+
+        when(pkgWorkerClient.queryPortainer(any()))
+                .thenReturn(
+                        new OciWorkerDtos.PortainerQueryResponse(
+                                200,
+                                "{\"Version\":\"2.21.4\",\"InstanceID\":\"inst-99\"}",
+                                null,
+                                null));
+        var trustedCand =
+                portainerDiscoveryService.probeViaPkgWorker(
+                        UUID.randomUUID(),
+                        "bl3-portainer",
+                        "192.168.1.177",
+                        9443,
+                        "https://192.168.1.177:9443",
+                        false);
+        assertEquals("2.21.4", trustedCand.orElseThrow().portainerVersion());
+        assertEquals(
+                com.gnm.containers.model.TlsVerificationStatus.TRUSTED,
+                trustedCand.orElseThrow().tlsStatus());
     }
 
     @Transactional

@@ -436,7 +436,7 @@ public class TlsTrustService {
                 pins.contains(fp));
     }
 
-    private Optional<PeerCertificateInfo> inspectViaPkgWorker(String normalizedHost, int port) {
+    public Optional<PeerCertificateInfo> inspectViaPkgWorker(String normalizedHost, int port) {
         if (pkgWorkerClientInstance == null || !pkgWorkerClientInstance.isResolvable()) {
             return Optional.empty();
         }

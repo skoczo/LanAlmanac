@@ -229,7 +229,7 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
         }
     }
 
-    private String executeGetViaPkgWorker(
+    public String executeGetViaPkgWorker(
             String baseUrl, URI targetUri, String path, byte[] apiKeyBytes) {
         if (pkgWorkerClientInstance == null || !pkgWorkerClientInstance.isResolvable()) {
             throw new IllegalStateException(

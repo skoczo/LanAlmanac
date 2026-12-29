@@ -212,7 +212,7 @@ public class PortainerDiscoveryService {
         }
     }
 
-    private Optional<DiscoveredPortainerCandidate> probeViaPkgWorker(
+    public Optional<DiscoveredPortainerCandidate> probeViaPkgWorker(
             UUID deviceId,
             String deviceName,
             String ip,
