@@ -33,7 +33,9 @@ func TestEmptyIssuerPortainerStyleCert(t *testing.T) {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  true,
-		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		// Exact Portainer default SANs ("localhost, 0.0.0.0") — does NOT include 127.0.0.1!
+		DNSNames:    []string{"localhost"},
+		IPAddresses: []net.IP{net.ParseIP("0.0.0.0")},
 		// Intentionally empty Subject & Issuer (exact Portainer self-signed cert pattern)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)

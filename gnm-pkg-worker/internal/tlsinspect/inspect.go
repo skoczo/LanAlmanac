@@ -132,16 +132,46 @@ func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQue
 	if err != nil || rootCAs == nil {
 		rootCAs = x509.NewCertPool()
 	}
+	pinnedFingerprints := make(map[string]struct{})
+	verifyServerName := host
 	for _, pemData := range req.TrustedCaPems {
-		if strings.TrimSpace(pemData) != "" {
-			rootCAs.AppendCertsFromPEM([]byte(pemData))
+		if strings.TrimSpace(pemData) == "" {
+			continue
+		}
+		rootCAs.AppendCertsFromPEM([]byte(pemData))
+		if block, _ := pem.Decode([]byte(pemData)); block != nil {
+			if cert, cerr := x509.ParseCertificate(block.Bytes); cerr == nil {
+				pinnedFingerprints[sha256Fingerprint(cert.Raw)] = struct{}{}
+				// Portainer's default self-signed cert has SANs "localhost, 0.0.0.0" instead of the LAN IP.
+				// When an admin explicitly pinned this cert for (host, port), match Go's standard TLS
+				// hostname check against the pinned cert's SAN while enforcing exact leaf SHA-256 pin below.
+				if cert.VerifyHostname(host) != nil {
+					if len(cert.DNSNames) > 0 {
+						verifyServerName = cert.DNSNames[0]
+					} else if len(cert.IPAddresses) > 0 {
+						verifyServerName = cert.IPAddresses[0].String()
+					}
+				}
+			}
 		}
 	}
 
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		RootCAs:    rootCAs,
-		ServerName: host,
+		ServerName: verifyServerName,
+	}
+	if len(pinnedFingerprints) > 0 {
+		tlsCfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return fmt.Errorf("empty peer certificate chain")
+			}
+			fp := sha256Fingerprint(rawCerts[0])
+			if _, ok := pinnedFingerprints[fp]; !ok {
+				return fmt.Errorf("peer certificate fingerprint %s does not match admin-pinned certificate", fp)
+			}
+			return nil
+		}
 	}
 
 	netDialer := &net.Dialer{Timeout: dialTimeout}
@@ -268,13 +298,17 @@ func extractCertFromVerifyError(err error) *x509.Certificate {
 	return nil
 }
 
-func certToPeerInfo(host string, port int, leaf *x509.Certificate, trustedBySystem bool) *PeerCertificateInfo {
-	sum := sha256.Sum256(leaf.Raw)
+func sha256Fingerprint(raw []byte) string {
+	sum := sha256.Sum256(raw)
 	parts := make([]string, len(sum))
 	for i, b := range sum {
 		parts[i] = fmt.Sprintf("%02X", b)
 	}
-	fp := strings.Join(parts, ":")
+	return strings.Join(parts, ":")
+}
+
+func certToPeerInfo(host string, port int, leaf *x509.Certificate, trustedBySystem bool) *PeerCertificateInfo {
+	fp := sha256Fingerprint(leaf.Raw)
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})
 
 	var sans []string
