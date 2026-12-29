@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +21,6 @@ const (
 	requestTimeout  = 20 * time.Second
 	maxResponseSize = 10 << 20 // 10 MiB
 )
-
-var validEndpointIdRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type InspectRequest struct {
 	Host string `json:"host"`
@@ -105,8 +102,13 @@ func InspectPeerCertificate(ctx context.Context, host string, port int) (*PeerCe
 // verification (SystemCertPool + optional admin-trusted certificate PEMs). Never uses
 // InsecureSkipVerify and never transmits ApiKey over an untrusted TLS connection.
 func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQueryResponse {
-	scheme := strings.ToLower(strings.TrimSpace(req.Scheme))
-	if scheme != "http" && scheme != "https" {
+	var fixedScheme string
+	switch strings.ToLower(strings.TrimSpace(req.Scheme)) {
+	case "http":
+		fixedScheme = "http"
+	case "https":
+		fixedScheme = "https"
+	default:
 		return PortainerQueryResponse{Error: "scheme must be http or https"}
 	}
 	host := strings.ToLower(strings.TrimSpace(req.Host))
@@ -161,7 +163,7 @@ func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQue
 	// Use fixed internal authority on the request URL; DialContext connects to the validated
 	// resolvedIP and Host/SNI carry the validated Portainer host.
 	fixedAuthority := "portainer.internal"
-	targetURL := scheme + "://" + fixedAuthority + apiPath
+	targetURL := fixedScheme + "://" + fixedAuthority + apiPath
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return PortainerQueryResponse{Error: err.Error()}
@@ -202,11 +204,11 @@ func resolveAllowlistedPortainerPath(operation, endpointId string, includeStoppe
 	case "ENDPOINTS":
 		return "/api/endpoints", nil
 	case "CONTAINERS":
-		eid := strings.TrimSpace(endpointId)
-		if !validEndpointIdRe.MatchString(eid) {
+		parsedId, err := strconv.Atoi(strings.TrimSpace(endpointId))
+		if err != nil || parsedId <= 0 {
 			return "", fmt.Errorf("invalid endpointId")
 		}
-		return "/api/endpoints/" + eid + "/docker/containers/json?all=" + strconv.FormatBool(includeStopped), nil
+		return "/api/endpoints/" + strconv.Itoa(parsedId) + "/docker/containers/json?all=" + strconv.FormatBool(includeStopped), nil
 	default:
 		return "", fmt.Errorf("unsupported Portainer operation: %s", operation)
 	}
