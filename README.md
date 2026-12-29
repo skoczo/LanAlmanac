@@ -1,9 +1,9 @@
 # LanAlmanac
 
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
-[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
-[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=bugs)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
-[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=skoczo_LanAlmanac)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=alert_status)](https://sonarcloud.io/summary/overall_code?id=skoczo_LanAlmanac)
+[![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=security_rating)](https://sonarcloud.io/summary/overall_code?id=skoczo_LanAlmanac)
+[![Bugs](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=bugs)](https://sonarcloud.io/summary/overall_code?id=skoczo_LanAlmanac)
+[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=skoczo_LanAlmanac&metric=vulnerabilities)](https://sonarcloud.io/summary/overall_code?id=skoczo_LanAlmanac)
 
 LanAlmanac (formerly GreatNetworkManager) is an open-source, self-hosted LAN management and network observability platform. It is engineered as a **core modular monolith** (`gnm-app`, Java 21 / Quarkus + React 19 SPA) paired with a stateless remote execution worker (`gnm-pkg-worker`, Go 1.23+) for agentless package, vulnerability, and patch management over SSH.
 
