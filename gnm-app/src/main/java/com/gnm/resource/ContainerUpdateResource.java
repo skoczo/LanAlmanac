@@ -10,7 +10,6 @@ import com.gnm.containers.model.ContainerUpdateType;
 import com.gnm.containers.model.ContainerWorkload;
 import com.gnm.containers.model.VcsProvider;
 import com.gnm.containers.service.ContainerUpdateOrchestrator;
-import io.smallrye.common.annotation.RunOnVirtualThread;
 import io.vertx.core.http.HttpServerRequest;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -172,25 +171,6 @@ public class ContainerUpdateResource {
     @Path("/devices/{deviceId}")
     public List<ContainerWorkloadDto> listForDevice(@PathParam("deviceId") UUID deviceId) {
         return listWorkloads(null, deviceId, false, null);
-    }
-
-    @POST
-    @Path("/sources/{sourceId}/scan")
-    @RolesAllowed({"gnm-admin", "gnm-operator"})
-    @RunOnVirtualThread
-    public Response triggerScan(@PathParam("sourceId") UUID sourceId) {
-        try {
-            ContainerUpdateOrchestrator.ScanSummary summary = orchestrator.scanSource(sourceId);
-            return Response.ok(summary).build();
-        } catch (IllegalArgumentException e) {
-            return Response.status(Response.Status.NOT_FOUND)
-                    .entity(Map.of("error", e.getMessage()))
-                    .build();
-        } catch (Exception e) {
-            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
-                    .entity(Map.of("error", e.getMessage()))
-                    .build();
-        }
     }
 
     @PUT

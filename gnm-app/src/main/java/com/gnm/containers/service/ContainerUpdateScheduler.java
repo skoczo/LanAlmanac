@@ -33,7 +33,7 @@ public class ContainerUpdateScheduler {
     }
 
     @Scheduled(every = "5m", concurrentExecution = ConcurrentExecution.SKIP)
-    void pollDueSources() {
+    public void pollDueSources() {
         if (vaultEngine == null || !vaultEngine.isUnsealed()) {
             return;
         }

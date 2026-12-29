@@ -171,5 +171,29 @@ class TlsTrustServiceTest {
         TlsTrustService.HostPort p3 = TlsTrustService.parseHostPort("my.host", 8443);
         assertEquals("my.host", p3.host());
         assertEquals(8443, p3.port());
+
+        TlsTrustService.HostPort p4 = TlsTrustService.parseHostPort("http://portainer.local", null);
+        assertEquals("portainer.local", p4.host());
+        assertEquals(80, p4.port());
+
+        TlsTrustService.HostPort p5 = TlsTrustService.parseHostPort("bare.host", null);
+        assertEquals(443, p5.port());
+
+        assertThrows(IllegalArgumentException.class, () -> TlsTrustService.parseHostPort("", null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> TlsTrustService.parseHostPort("https://", null));
+        assertEquals("", TlsTrustService.normalizeFingerprint(null));
+        assertEquals("AA:BB", TlsTrustService.normalizeFingerprint(" aa:bb "));
+        assertTrue(TlsTrustService.findUntrustedCertCause(new RuntimeException("other")).isEmpty());
+        assertNotNull(service.buildSslContextWithPins("localhost", 443, null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.inspectPeerCertificate("127.0.0.1", 0));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.inspectPeerCertificate("127.0.0.1", 70000));
+        assertThrows(
+                IllegalStateException.class, () -> service.inspectPeerCertificate("127.0.0.1", 1));
     }
 }

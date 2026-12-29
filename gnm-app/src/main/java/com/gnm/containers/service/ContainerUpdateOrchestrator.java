@@ -136,10 +136,12 @@ public class ContainerUpdateOrchestrator {
                             .run(() -> ContainerAvailableUpdate.delete("workload.id", workload.id));
                     continue;
                 }
-                Optional<String> notifiedLine = checkSingleWorkload(env.name, workload);
-                if (notifiedLine != null) {
+                WorkloadCheckResult checkResult = checkSingleWorkload(env.name, workload);
+                if (checkResult.updateAvailable()) {
                     totalUpdates++;
-                    notifiedLine.ifPresent(newlyNotifiedDescriptions::add);
+                    if (checkResult.notificationLine() != null) {
+                        newlyNotifiedDescriptions.add(checkResult.notificationLine());
+                    }
                 }
             }
         }
@@ -189,12 +191,21 @@ public class ContainerUpdateOrchestrator {
                 null);
     }
 
-    /**
-     * Returns {@code null} when no update is available, {@code Optional.empty()} when an update is
-     * available and already notified, or {@code Optional.of(summaryLine)} when a new update should
-     * be included in the scan summary notification.
-     */
-    private Optional<String> checkSingleWorkload(String envName, ContainerWorkload workload) {
+    private record WorkloadCheckResult(boolean updateAvailable, String notificationLine) {
+        static WorkloadCheckResult none() {
+            return new WorkloadCheckResult(false, null);
+        }
+
+        static WorkloadCheckResult alreadyNotified() {
+            return new WorkloadCheckResult(true, null);
+        }
+
+        static WorkloadCheckResult notifyWith(String line) {
+            return new WorkloadCheckResult(true, line);
+        }
+    }
+
+    private WorkloadCheckResult checkSingleWorkload(String envName, ContainerWorkload workload) {
         ImageReferenceParser.ParsedImage parsed =
                 ImageReferenceParser.parse(workload.imageReference);
         OciWorkerDtos.RegistryAuth auth = loadRegistryAuth(parsed.registryHost());
@@ -216,13 +227,13 @@ public class ContainerUpdateOrchestrator {
             LOG.warnf(
                     "OCI check failed for workload %s (%s): %s",
                     workload.name, workload.imageReference, e.getMessage());
-            return null;
+            return WorkloadCheckResult.none();
         }
 
         if (ociResp == null || !ociResp.updateAvailable()) {
             QuarkusTransaction.requiringNew()
                     .run(() -> ContainerAvailableUpdate.delete("workload.id", workload.id));
-            return null;
+            return WorkloadCheckResult.none();
         }
 
         String effectiveTarget =
@@ -231,7 +242,7 @@ public class ContainerUpdateOrchestrator {
                         : ociResp.targetTag();
         if (workload.ignoredTargetVersion != null
                 && workload.ignoredTargetVersion.equalsIgnoreCase(effectiveTarget)) {
-            return null;
+            return WorkloadCheckResult.none();
         }
 
         String ociSourceUrl =
@@ -295,9 +306,9 @@ public class ContainerUpdateOrchestrator {
                                 });
 
         if (!shouldNotify) {
-            return Optional.empty();
+            return WorkloadCheckResult.alreadyNotified();
         }
-        return Optional.of(
+        return WorkloadCheckResult.notifyWith(
                 envName
                         + "/"
                         + workload.name

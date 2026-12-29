@@ -206,6 +206,9 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
                         "Portainer returned HTTP " + response.statusCode() + " for " + path);
             }
             return response.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Portainer request interrupted for " + path, e);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {

@@ -35,12 +35,6 @@ import java.util.regex.Pattern;
 public class ChangelogService {
 
     private static final Duration CACHE_TTL = Duration.ofHours(6);
-    private static final Pattern GITHUB_URL =
-            Pattern.compile(
-                    "https?://(?:www\\.)?github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git)?(?:/.*)?$");
-    private static final Pattern GITLAB_URL =
-            Pattern.compile(
-                    "https?://(?:www\\.)?gitlab\\.com/([A-Za-z0-9_./-]+?)(?:\\.git)?(?:/-/.*)?$");
     private static final Pattern SIMPLE_SEMVER =
             Pattern.compile("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?");
 
@@ -115,23 +109,60 @@ public class ChangelogService {
         if (url == null || url.isBlank()) {
             return Optional.empty();
         }
-        String trimmed = url.trim();
-        Matcher gh = GITHUB_URL.matcher(trimmed);
-        if (gh.matches()) {
-            String slug = gh.group(1);
-            return Optional.of(
-                    new ResolvedRepo(VcsProvider.GITHUB, slug, "https://github.com/" + slug));
-        }
-        Matcher gl = GITLAB_URL.matcher(trimmed);
-        if (gl.matches()) {
-            String slug = gl.group(1);
-            while (slug.endsWith("/")) {
-                slug = slug.substring(0, slug.length() - 1);
+        try {
+            URI uri = URI.create(url.trim());
+            String scheme = uri.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                return Optional.empty();
             }
-            return Optional.of(
-                    new ResolvedRepo(VcsProvider.GITLAB, slug, "https://gitlab.com/" + slug));
+            String host = uri.getHost();
+            String path = uri.getPath();
+            if (host == null || path == null || path.isBlank()) {
+                return Optional.empty();
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            String cleanPath = stripLeadingAndTrailingSlashes(path);
+            if (cleanPath.endsWith(".git")) {
+                cleanPath = cleanPath.substring(0, cleanPath.length() - 4);
+            }
+            if ("github.com".equals(lowerHost) || "www.github.com".equals(lowerHost)) {
+                String[] parts = cleanPath.split("/");
+                if (parts.length >= 2 && !parts[0].isBlank() && !parts[1].isBlank()) {
+                    String slug = parts[0] + "/" + parts[1];
+                    return Optional.of(
+                            new ResolvedRepo(
+                                    VcsProvider.GITHUB, slug, "https://github.com/" + slug));
+                }
+            } else if ("gitlab.com".equals(lowerHost) || "www.gitlab.com".equals(lowerHost)) {
+                int dashIdx = cleanPath.indexOf("/-/");
+                if (dashIdx > 0) {
+                    cleanPath = cleanPath.substring(0, dashIdx);
+                }
+                cleanPath = stripLeadingAndTrailingSlashes(cleanPath);
+                if (cleanPath.contains("/")) {
+                    return Optional.of(
+                            new ResolvedRepo(
+                                    VcsProvider.GITLAB,
+                                    cleanPath,
+                                    "https://gitlab.com/" + cleanPath));
+                }
+            }
+            return Optional.empty();
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
         }
-        return Optional.empty();
+    }
+
+    private static String stripLeadingAndTrailingSlashes(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && value.charAt(start) == '/') {
+            start++;
+        }
+        while (end > start && value.charAt(end - 1) == '/') {
+            end--;
+        }
+        return value.substring(start, end);
     }
 
     public ChangelogResult fetchChangelog(
@@ -302,6 +333,9 @@ public class ChangelogService {
                 return List.of();
             }
             return parseReleasesResponse(repo.provider(), resp.body());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
         } catch (Exception e) {
             return List.of();
         } finally {

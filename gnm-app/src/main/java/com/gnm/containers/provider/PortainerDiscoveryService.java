@@ -136,7 +136,7 @@ public class PortainerDiscoveryService {
         return results;
     }
 
-    Optional<DiscoveredPortainerCandidate> probeTarget(
+    public Optional<DiscoveredPortainerCandidate> probeTarget(
             UUID deviceId,
             String deviceName,
             String ip,
@@ -178,6 +178,9 @@ public class PortainerDiscoveryService {
                                     alreadyConfigured));
                 }
             }
+            return Optional.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return Optional.empty();
         } catch (Exception e) {
             Optional<UntrustedTlsCertificateException> untrusted =

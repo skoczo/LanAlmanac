@@ -9,6 +9,7 @@ import com.gnm.containers.model.TrustedTlsCertificate;
 import com.gnm.containers.provider.ContainerSourceProvider;
 import com.gnm.containers.provider.PortainerDiscoveryService;
 import com.gnm.containers.provider.PortainerSourceProvider;
+import com.gnm.containers.service.ContainerUpdateOrchestrator;
 import com.gnm.containers.tls.TlsTrustService;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.pkgmgmt.schedule.CronScheduleCalculator;
@@ -47,6 +48,7 @@ public class ContainerSourceResource {
     private final TlsTrustService tlsTrustService;
     private final PortainerSourceProvider portainerProvider;
     private final PortainerDiscoveryService portainerDiscoveryService;
+    private final ContainerUpdateOrchestrator orchestrator;
     private final CronScheduleCalculator cronScheduleCalculator;
     private final AuditService auditService;
     private final SecurityIdentity securityIdentity;
@@ -59,6 +61,7 @@ public class ContainerSourceResource {
             TlsTrustService tlsTrustService,
             PortainerSourceProvider portainerProvider,
             PortainerDiscoveryService portainerDiscoveryService,
+            ContainerUpdateOrchestrator orchestrator,
             CronScheduleCalculator cronScheduleCalculator,
             AuditService auditService,
             SecurityIdentity securityIdentity) {
@@ -66,6 +69,7 @@ public class ContainerSourceResource {
         this.tlsTrustService = tlsTrustService;
         this.portainerProvider = portainerProvider;
         this.portainerDiscoveryService = portainerDiscoveryService;
+        this.orchestrator = orchestrator;
         this.cronScheduleCalculator = cronScheduleCalculator;
         this.auditService = auditService;
         this.securityIdentity = securityIdentity;
@@ -298,6 +302,7 @@ public class ContainerSourceResource {
 
     @POST
     @Path("/{id}/test")
+    @Consumes(MediaType.WILDCARD)
     @RolesAllowed("gnm-admin")
     @RunOnVirtualThread
     @Transactional
@@ -337,6 +342,26 @@ public class ContainerSourceResource {
         source.updatedAt = Instant.now();
         source.persist();
         return Response.ok(result).build();
+    }
+
+    @POST
+    @Path("/{id}/scan")
+    @Consumes(MediaType.WILDCARD)
+    @RolesAllowed({"gnm-admin", "gnm-operator"})
+    @RunOnVirtualThread
+    public Response triggerScan(@PathParam("id") UUID id) {
+        try {
+            ContainerUpdateOrchestrator.ScanSummary summary = orchestrator.scanSource(id);
+            return Response.ok(summary).build();
+        } catch (IllegalArgumentException e) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(Map.of("error", e.getMessage()))
+                    .build();
+        } catch (Exception e) {
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(Map.of("error", e.getMessage()))
+                    .build();
+        }
     }
 
     /**

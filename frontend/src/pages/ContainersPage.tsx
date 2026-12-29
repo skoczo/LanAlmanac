@@ -462,7 +462,7 @@ export const ContainersPage: React.FC = () => {
                 checked={updatesOnly}
                 onChange={(e) => setUpdatesOnly(e.target.checked)}
               />
-              Updates available only
+              <span>Updates available only</span>
             </label>
           </div>
 
@@ -605,7 +605,7 @@ export const ContainersPage: React.FC = () => {
                     checked={newIncludeStopped}
                     onChange={(e) => setNewIncludeStopped(e.target.checked)}
                   />
-                  Include stopped containers
+                  <span>Include stopped containers</span>
                 </label>
                 <button
                   type="submit"

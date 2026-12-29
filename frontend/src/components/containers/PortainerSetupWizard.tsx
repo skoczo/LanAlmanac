@@ -236,8 +236,11 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-text-secondary">Source Name</label>
+                  <label htmlFor="wizard-source-name" className="text-xs font-medium text-text-secondary">
+                    Source Name
+                  </label>
                   <input
+                    id="wizard-source-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Homelab Portainer"
@@ -245,8 +248,11 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-text-secondary">Portainer URL</label>
+                  <label htmlFor="wizard-portainer-url" className="text-xs font-medium text-text-secondary">
+                    Portainer URL
+                  </label>
                   <input
+                    id="wizard-portainer-url"
                     type="url"
                     value={baseUrl}
                     onChange={(e) => {
@@ -346,11 +352,15 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
           {step === 2 && (
             <div className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-text-secondary flex items-center gap-1.5">
+                <label
+                  htmlFor="wizard-api-token"
+                  className="text-xs font-medium text-text-secondary flex items-center gap-1.5"
+                >
                   <KeyRound className="w-3.5 h-3.5 text-accent-primary" />
                   Portainer API Access Token
                 </label>
                 <input
+                  id="wizard-api-token"
                   type="password"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
@@ -365,8 +375,11 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-text-secondary">Scan Schedule</label>
+                  <label htmlFor="wizard-scan-schedule" className="text-xs font-medium text-text-secondary">
+                    Scan Schedule
+                  </label>
                   <select
+                    id="wizard-scan-schedule"
                     value={
                       CRON_PRESETS.some((p) => p.value === cronSchedule)
                         ? cronSchedule
@@ -386,11 +399,15 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-text-secondary flex items-center gap-1.5">
+                  <label
+                    htmlFor="wizard-host-device"
+                    className="text-xs font-medium text-text-secondary flex items-center gap-1.5"
+                  >
                     <Server className="w-3.5 h-3.5" />
                     Link to Host Device (Optional)
                   </label>
                   <select
+                    id="wizard-host-device"
                     value={linkedDeviceId}
                     onChange={(e) => setLinkedDeviceId(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-primary"
@@ -411,7 +428,7 @@ export const PortainerSetupWizard: React.FC<PortainerSetupWizardProps> = ({
                   checked={includeStopped}
                   onChange={(e) => setIncludeStopped(e.target.checked)}
                 />
-                Include stopped / exited containers in update checks
+                <span>Include stopped / exited containers in update checks</span>
               </label>
 
               <div className="flex justify-between pt-2">

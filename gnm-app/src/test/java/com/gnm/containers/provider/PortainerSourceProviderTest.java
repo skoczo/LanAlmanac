@@ -149,5 +149,43 @@ class PortainerSourceProviderTest {
         assertEquals("docker.io", p3.registryHost());
         assertEquals("library/redis", p3.repository());
         assertEquals("latest", p3.tag());
+
+        ImageReferenceParser.ParsedImage p4 = ImageReferenceParser.parse(null);
+        assertEquals("unknown", p4.repository());
+        ImageReferenceParser.ParsedImage p5 = ImageReferenceParser.parse("nginx:");
+        assertEquals("latest", p5.tag());
+        ImageReferenceParser.ParsedImage p6 = ImageReferenceParser.parse("localhost/myorg/app:1.0");
+        assertEquals("localhost", p6.registryHost());
+
+        PortainerSourceProvider provider =
+                new PortainerSourceProvider(new TlsTrustService(), null, new ObjectMapper());
+        assertEquals(ContainerSourceType.PORTAINER, provider.supportedType());
+        assertTrue(provider.parseDockerContainersJson("{}").isEmpty());
+        List<ContainerSourceProvider.DiscoveredWorkload> fallbackWorkloads =
+                provider.parseDockerContainersJson(
+                        """
+                        [
+                          {"Id": "", "Image": "nginx"},
+                          {"Id": "shortid", "Names": [], "Image": "", "State": "exited"},
+                          {
+                            "Id": "abcdef1234567890",
+                            "Names": [],
+                            "Image": "org/app:1.0",
+                            "State": "exited",
+                            "Labels": {
+                              "com.docker.stack.namespace": "swarm-stack",
+                              "org.label-schema.vcs-url": "https://github.com/org/app",
+                              "org.label-schema.version": "1.0"
+                            }
+                          }
+                        ]
+                        """);
+        assertEquals(1, fallbackWorkloads.size());
+        assertEquals("abcdef123456", fallbackWorkloads.get(0).name());
+        assertEquals("swarm-stack", fallbackWorkloads.get(0).namespace());
+
+        ContainerEnvironment k8sEnv = new ContainerEnvironment();
+        k8sEnv.environmentType = "KUBERNETES";
+        assertTrue(provider.discoverWorkloads(new ContainerSource(), k8sEnv).isEmpty());
     }
 }
