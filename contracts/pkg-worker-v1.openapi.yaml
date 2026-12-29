@@ -184,6 +184,153 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
 
+  /v1/oci/check-updates:
+    post:
+      operationId: checkOciUpdates
+      summary: Check an OCI container registry for newer image tags or manifest digests
+      description: |
+        Stateless OCI Distribution v2 inspection via google/go-containerregistry.
+        Supports SemVer tag discovery (preserving flavor suffixes and skipping prereleases)
+        and floating tag digest comparison, plus OCI image config label extraction.
+        Registry auth credentials are zeroed immediately after the request completes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [imageReference]
+              properties:
+                imageReference:
+                  type: string
+                currentTag:
+                  type: string
+                currentDigest:
+                  type: string
+                pinPolicy:
+                  type: string
+                  enum: [ALL_STABLE, MINOR_AND_PATCH, PATCH_ONLY, IGNORED]
+                includePrereleases:
+                  type: boolean
+                auth:
+                  type: object
+                  properties:
+                    username:
+                      type: string
+                    password:
+                      type: string
+                trustedCaPems:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: OCI update check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imageReference:
+                    type: string
+                  updateAvailable:
+                    type: boolean
+                  updateType:
+                    type: string
+                    enum: [PATCH, MINOR, MAJOR, DIGEST]
+                  currentTag:
+                    type: string
+                  currentVersion:
+                    type: string
+                  currentDigest:
+                    type: string
+                  targetTag:
+                    type: string
+                  targetVersion:
+                    type: string
+                  targetDigest:
+                    type: string
+                  ociSourceUrl:
+                    type: string
+                  error:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /v1/tls/inspect:
+    post:
+      operationId: inspectTlsCertificate
+      summary: Perform a credential-free TLS handshake to inspect a peer certificate
+      description: |
+        Captures the peer leaf certificate using Go's crypto/tls stack (which parses Go-generated
+        self-signed certificates with empty Issuer/Subject DNs such as Portainer's default :9443
+        certificate). Immediately aborts the handshake after capturing the certificate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, port]
+              properties:
+                host:
+                  type: string
+                port:
+                  type: integer
+      responses:
+        '200':
+          description: Captured peer certificate details
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /v1/portainer/query:
+    post:
+      operationId: queryPortainer
+      summary: Execute an allowlisted Portainer API GET request with strict TLS verification
+      description: |
+        Executes a strictly allowlisted Portainer API operation (STATUS, ENDPOINTS, or CONTAINERS)
+        using Go's standard crypto/tls verification (SystemCertPool + optional admin-trusted PEMs).
+        Never uses InsecureSkipVerify and zeroes apiKey immediately after the request completes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheme, host, port, operation]
+              properties:
+                scheme:
+                  type: string
+                  enum: [http, https]
+                host:
+                  type: string
+                port:
+                  type: integer
+                operation:
+                  type: string
+                  enum: [STATUS, ENDPOINTS, CONTAINERS]
+                endpointId:
+                  type: string
+                includeStopped:
+                  type: boolean
+                apiKey:
+                  type: string
+                trustedCaPems:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Portainer API response or untrusted certificate summary
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
 components:
   securitySchemes:
     HmacTimestamp:

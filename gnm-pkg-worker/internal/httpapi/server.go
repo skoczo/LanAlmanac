@@ -62,7 +62,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 			ContractVersion:     ContractVersion,
 			WorkerVersion:       version,
 			Implementation:      "go",
-			SupportedTransports: []string{"SSH"},
+			SupportedTransports: []string{"SSH", "OCI_REGISTRY"},
 			SupportedParsers: []string{
 				"DELIMITED",
 				"KEY_VALUE_BLOCKS",
@@ -84,6 +84,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /v1/updates/check", handleUpdatesCheck)
 	mux.HandleFunc("POST /v1/patch/execute", reg.handlePatchExecute)
 	mux.HandleFunc("POST /v1/executions/{executionId}/cancel", reg.handleCancelExecution)
+	mux.HandleFunc("POST /v1/oci/check-updates", handleOciCheckUpdates)
+	mux.HandleFunc("POST /v1/tls/inspect", handleTlsInspect)
+	mux.HandleFunc("POST /v1/portainer/query", handlePortainerQuery)
 
 	return authMW(mux), nil
 }

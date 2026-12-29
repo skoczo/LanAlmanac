@@ -13,6 +13,7 @@ import {
   Wifi,
   X,
   ShieldAlert,
+  Box,
   Settings,
   FileClock
 } from 'lucide-react'
@@ -149,6 +150,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     { name: 'Devices', icon: Server, path: '/devices' },
     { name: 'Network Map', icon: Network, path: '/topology' },
     { name: 'Vulnerabilities', icon: ShieldAlert, path: '/vulnerabilities' },
+    { name: 'Containers', icon: Box, path: '/containers' },
     { name: 'Vault', icon: KeyRound, path: '/vault' },
     { name: 'Alerts', icon: Bell, path: '/alerts' },
     ...(isAdmin ? [{ name: 'Audit Log', icon: FileClock, path: '/audit' }] : []),

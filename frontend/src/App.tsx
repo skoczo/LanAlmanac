@@ -23,6 +23,9 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const VulnerabilitiesPage = lazy(() =>
   import('./pages/VulnerabilitiesPage').then((m) => ({ default: m.VulnerabilitiesPage }))
 )
+const ContainersPage = lazy(() =>
+  import('./pages/ContainersPage').then((m) => ({ default: m.ContainersPage }))
+)
 const TerminalPage = lazy(() => import('./pages/TerminalPage').then((m) => ({ default: m.TerminalPage })))
 const AuditLog = lazy(() => import('./pages/AuditLog').then((m) => ({ default: m.AuditLog })))
 
@@ -107,6 +110,12 @@ const vulnerabilitiesRoute = createRoute({
   component: VulnerabilitiesPage
 })
 
+const containersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/containers',
+  component: ContainersPage
+})
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -133,6 +142,7 @@ const routeTree = rootRoute.addChildren([
   vaultRoute,
   alertsRoute,
   vulnerabilitiesRoute,
+  containersRoute,
   settingsRoute,
   auditRoute,
   terminalRoute,
