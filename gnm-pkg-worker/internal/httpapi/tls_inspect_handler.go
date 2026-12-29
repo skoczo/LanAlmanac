@@ -26,21 +26,19 @@ func handleTlsInspect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-func handleHttpProxyGet(w http.ResponseWriter, r *http.Request) {
-	var req tlsinspect.ProxyGetRequest
+func handlePortainerQuery(w http.ResponseWriter, r *http.Request) {
+	var req tlsinspect.PortainerQueryRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeApiError(w, http.StatusBadRequest, "INVALID_REQUEST", "Invalid JSON payload: "+err.Error(), nil, nil)
 		return
 	}
 	defer func() {
-		for k := range req.Headers {
-			req.Headers[k] = ""
-		}
+		req.ApiKey = ""
 	}()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 
-	resp := tlsinspect.ProxyGet(ctx, req)
+	resp := tlsinspect.QueryPortainer(ctx, req)
 	writeJSON(w, http.StatusOK, resp)
 }

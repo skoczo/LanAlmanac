@@ -506,12 +506,13 @@ public class PkgWorkerClient {
                 Duration.ofSeconds(15));
     }
 
-    public OciWorkerDtos.HttpProxyGetResponse proxyGet(OciWorkerDtos.HttpProxyGetRequest request) {
+    public OciWorkerDtos.PortainerQueryResponse queryPortainer(
+            OciWorkerDtos.PortainerQueryRequest request) {
         return sendSignedJson(
                 "POST",
-                "/v1/http/proxy-get",
+                "/v1/portainer/query",
                 request,
-                OciWorkerDtos.HttpProxyGetResponse.class,
+                OciWorkerDtos.PortainerQueryResponse.class,
                 Duration.ofSeconds(25));
     }
 

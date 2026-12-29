@@ -21,11 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import javax.net.ssl.SSLContext;
 
 /**
@@ -240,19 +237,39 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
                             + " unavailable");
         }
         TlsTrustService.HostPort hp = TlsTrustService.parseHostPort(baseUrl, null);
-        Set<String> pins = tlsTrustService.getPinnedFingerprints(hp.host(), hp.port());
-        Map<String, String> headers = new HashMap<>();
-        headers.put("Accept", "application/json");
-        if (apiKeyBytes != null && apiKeyBytes.length > 0) {
-            headers.put("X-API-Key", new String(apiKeyBytes, StandardCharsets.UTF_8));
+        List<String> trustedPems = tlsTrustService.getTrustedPemsForHost(hp.host(), hp.port());
+        String apiKey =
+                apiKeyBytes != null && apiKeyBytes.length > 0
+                        ? new String(apiKeyBytes, StandardCharsets.UTF_8)
+                        : null;
+
+        String operation = "ENDPOINTS";
+        String endpointId = null;
+        boolean includeStopped = false;
+        if (path.contains("/docker/containers/json")) {
+            operation = "CONTAINERS";
+            String prefix = "/api/endpoints/";
+            int start = path.indexOf(prefix);
+            int end = path.indexOf("/docker/containers/json");
+            if (start >= 0 && end > start + prefix.length()) {
+                endpointId = path.substring(start + prefix.length(), end);
+            }
+            includeStopped = path.contains("all=true");
         }
 
-        OciWorkerDtos.HttpProxyGetResponse resp =
+        OciWorkerDtos.PortainerQueryResponse resp =
                 pkgWorkerClientInstance
                         .get()
-                        .proxyGet(
-                                new OciWorkerDtos.HttpProxyGetRequest(
-                                        targetUri.toString(), headers, List.copyOf(pins)));
+                        .queryPortainer(
+                                new OciWorkerDtos.PortainerQueryRequest(
+                                        targetUri.getScheme(),
+                                        hp.host(),
+                                        hp.port(),
+                                        operation,
+                                        endpointId,
+                                        includeStopped,
+                                        apiKey,
+                                        trustedPems));
         if (resp.untrustedCertificate() != null) {
             TlsTrustService.PeerCertificateInfo info =
                     tlsTrustService.fromWorkerPeerCert(resp.untrustedCertificate());

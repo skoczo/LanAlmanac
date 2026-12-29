@@ -3,7 +3,6 @@ package com.gnm.pkgmgmt.client.dto;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 /**
  * DTOs for the OCI registry, TLS inspection, and pinned HTTPS proxy endpoints on {@code
@@ -53,10 +52,17 @@ public final class OciWorkerDtos {
             String pemCertificate,
             boolean trustedBySystemCa) {}
 
-    public record HttpProxyGetRequest(
-            String url, Map<String, String> headers, List<String> pinnedSha256Fingerprints) {}
+    public record PortainerQueryRequest(
+            String scheme,
+            String host,
+            int port,
+            String operation,
+            String endpointId,
+            boolean includeStopped,
+            String apiKey,
+            List<String> trustedCaPems) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record HttpProxyGetResponse(
+    public record PortainerQueryResponse(
             int statusCode, String body, WorkerPeerCertDto untrustedCertificate, String error) {}
 }

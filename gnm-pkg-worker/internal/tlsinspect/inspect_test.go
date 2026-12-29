@@ -17,20 +17,23 @@ import (
 	"time"
 )
 
-// TestEmptyIssuerPortainerStyleCert verifies that Go's tlsinspect handles Portainer's default
-// self-signed certificate (empty Issuer/Subject DN) that Java 21's X509CertImpl rejects.
+// TestEmptyIssuerPortainerStyleCert verifies that Go's standard TLS verification (without
+// InsecureSkipVerify) inspects Portainer's default self-signed cert (empty Issuer/Subject DN),
+// blocks unpinned requests before X-API-Key is sent, and trusts the cert once its PEM is pinned.
 func TestEmptyIssuerPortainerStyleCert(t *testing.T) {
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(24 * time.Hour),
-		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		SerialNumber:          big.NewInt(1),
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
 		// Intentionally empty Subject & Issuer (exact Portainer self-signed cert pattern)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
@@ -56,40 +59,46 @@ func TestEmptyIssuerPortainerStyleCert(t *testing.T) {
 	u, _ := url.Parse(srv.URL)
 	port, _ := strconv.Atoi(u.Port())
 
-	// 1. Inspect captures fingerprint even with empty Issuer/Subject DN
+	// 1. Inspect captures fingerprint even with empty Issuer/Subject DN and zero InsecureSkipVerify
 	info, err := InspectPeerCertificate(context.Background(), "127.0.0.1", port)
 	if err != nil {
 		t.Fatalf("InspectPeerCertificate failed: %v", err)
 	}
-	if info.Sha256Fingerprint == "" {
-		t.Fatalf("expected non-empty SHA-256 fingerprint")
+	if info.Sha256Fingerprint == "" || info.PemCertificate == "" {
+		t.Fatalf("expected non-empty SHA-256 fingerprint and PEM")
 	}
 	if info.TrustedBySystemCa {
 		t.Fatalf("expected self-signed cert not to be trusted by system CA")
 	}
 
-	// 2. ProxyGet without pinned fingerprint MUST block before sending X-API-Key
-	blocked := ProxyGet(context.Background(), ProxyGetRequest{
-		URL:     srv.URL + "/api/endpoints",
-		Headers: map[string]string{"X-API-Key": "secret-token"},
+	// 2. QueryPortainer without trusted PEM MUST block before sending X-API-Key
+	blocked := QueryPortainer(context.Background(), PortainerQueryRequest{
+		Scheme:    "https",
+		Host:      "127.0.0.1",
+		Port:      port,
+		Operation: "ENDPOINTS",
+		ApiKey:    "secret-token",
 	})
 	if blocked.UntrustedCertificate == nil {
-		t.Fatalf("expected UntrustedCertificate when unpinned, got %+v", blocked)
+		t.Fatalf("expected UntrustedCertificate when untrusted, got %+v", blocked)
 	}
 	if receivedApiKey != "" {
 		t.Fatalf("API key must NOT be sent over untrusted TLS connection, got %q", receivedApiKey)
 	}
 
-	// 3. ProxyGet with exact pinned SHA-256 fingerprint succeeds
-	okResp := ProxyGet(context.Background(), ProxyGetRequest{
-		URL:                      srv.URL + "/api/endpoints",
-		Headers:                  map[string]string{"X-API-Key": "secret-token"},
-		PinnedSha256Fingerprints: []string{info.Sha256Fingerprint},
+	// 3. QueryPortainer with admin-trusted PEM in RootCAs succeeds with standard TLS verification
+	okResp := QueryPortainer(context.Background(), PortainerQueryRequest{
+		Scheme:        "https",
+		Host:          "127.0.0.1",
+		Port:          port,
+		Operation:     "ENDPOINTS",
+		ApiKey:        "secret-token",
+		TrustedCaPems: []string{info.PemCertificate},
 	})
 	if okResp.StatusCode != 200 || okResp.Error != "" {
-		t.Fatalf("expected 200 OK when pinned, got %+v", okResp)
+		t.Fatalf("expected 200 OK when PEM is trusted, got %+v", okResp)
 	}
 	if receivedApiKey != "secret-token" {
-		t.Fatalf("expected X-API-Key header to be sent when pinned, got %q", receivedApiKey)
+		t.Fatalf("expected X-API-Key header to be sent when trusted, got %q", receivedApiKey)
 	}
 }

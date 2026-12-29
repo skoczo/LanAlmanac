@@ -223,15 +223,20 @@ public class PortainerDiscoveryService {
             return Optional.empty();
         }
         try {
-            Set<String> pins = tlsTrustService.getPinnedFingerprints(ip, port);
-            OciWorkerDtos.HttpProxyGetResponse resp =
+            List<String> trustedPems = tlsTrustService.getTrustedPemsForHost(ip, port);
+            OciWorkerDtos.PortainerQueryResponse resp =
                     pkgWorkerClientInstance
                             .get()
-                            .proxyGet(
-                                    new OciWorkerDtos.HttpProxyGetRequest(
-                                            baseUrl + "/api/status",
-                                            java.util.Map.of("Accept", "application/json"),
-                                            List.copyOf(pins)));
+                            .queryPortainer(
+                                    new OciWorkerDtos.PortainerQueryRequest(
+                                            "https",
+                                            ip,
+                                            port,
+                                            "STATUS",
+                                            null,
+                                            false,
+                                            null,
+                                            trustedPems));
             if (resp.untrustedCertificate() != null) {
                 return Optional.of(
                         new DiscoveredPortainerCandidate(

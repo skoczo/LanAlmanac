@@ -11,7 +11,8 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,8 @@ const (
 	requestTimeout  = 20 * time.Second
 	maxResponseSize = 10 << 20 // 10 MiB
 )
+
+var validEndpointIdRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type InspectRequest struct {
 	Host string `json:"host"`
@@ -40,55 +43,36 @@ type PeerCertificateInfo struct {
 	TrustedBySystemCa bool       `json:"trustedBySystemCa"`
 }
 
-type ProxyGetRequest struct {
-	URL                    string            `json:"url"`
-	Headers                map[string]string `json:"headers,omitempty"`
-	PinnedSha256Fingerprints []string        `json:"pinnedSha256Fingerprints,omitempty"`
+type PortainerQueryRequest struct {
+	Scheme         string   `json:"scheme"`
+	Host           string   `json:"host"`
+	Port           int      `json:"port"`
+	Operation      string   `json:"operation"` // STATUS | ENDPOINTS | CONTAINERS
+	EndpointId     string   `json:"endpointId,omitempty"`
+	IncludeStopped bool     `json:"includeStopped,omitempty"`
+	ApiKey         string   `json:"apiKey,omitempty"`
+	TrustedCaPems  []string `json:"trustedCaPems,omitempty"`
 }
 
-type ProxyGetResponse struct {
+type PortainerQueryResponse struct {
 	StatusCode           int                  `json:"statusCode"`
 	Body                 string               `json:"body,omitempty"`
 	UntrustedCertificate *PeerCertificateInfo `json:"untrustedCertificate,omitempty"`
 	Error                string               `json:"error,omitempty"`
 }
 
-type errUntrustedCert struct {
-	info *PeerCertificateInfo
-}
-
-func (e *errUntrustedCert) Error() string {
-	return fmt.Sprintf("untrusted TLS certificate (%s)", e.info.Sha256Fingerprint)
-}
-
-// InspectPeerCertificate performs a credential-free TLS handshake to capture the peer leaf
-// certificate, including certificates with empty Issuer/Subject DNs (such as Portainer's default
-// Go-generated self-signed cert that Java 21 rejects during X.509 parsing).
+// InspectPeerCertificate performs a standard, verified TLS handshake (without InsecureSkipVerify).
+// When the peer presents a self-signed or untrusted certificate (including Portainer's default
+// Go-generated cert with an empty Issuer/Subject DN), Go aborts the handshake and exposes the leaf
+// *x509.Certificate on the typed x509 error so administrators can review its SHA-256 fingerprint.
 func InspectPeerCertificate(ctx context.Context, host string, port int) (*PeerCertificateInfo, error) {
 	normalizedHost := strings.ToLower(strings.TrimSpace(host))
-	if normalizedHost == "" {
-		return nil, fmt.Errorf("host is required")
-	}
-	if port < 1 || port > 65535 {
-		return nil, fmt.Errorf("invalid port: %d", port)
+	if err := validateHostPort(normalizedHost, port); err != nil {
+		return nil, err
 	}
 
-	var captured *PeerCertificateInfo
 	tlsCfg := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, // Handshake-only inspection; aborted immediately below.
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return fmt.Errorf("peer presented no certificates")
-			}
-			info, err := buildPeerInfo(normalizedHost, port, rawCerts)
-			if err != nil {
-				return err
-			}
-			captured = info
-			// Always abort handshake after capturing the leaf certificate so no application data can flow.
-			return &errUntrustedCert{info: info}
-		},
+		MinVersion: tls.VersionTLS12,
 	}
 	if net.ParseIP(normalizedHost) == nil {
 		tlsCfg.ServerName = normalizedHost
@@ -98,72 +82,56 @@ func InspectPeerCertificate(ctx context.Context, host string, port int) (*PeerCe
 		NetDialer: &net.Dialer{Timeout: dialTimeout},
 		Config:    tlsCfg,
 	}
-	addr := net.JoinHostPort(normalizedHost, fmt.Sprintf("%d", port))
+	addr := net.JoinHostPort(normalizedHost, strconv.Itoa(port))
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if conn != nil {
-		_ = conn.Close()
+	if err == nil {
+		defer func() { _ = conn.Close() }()
+		if tlsConn, ok := conn.(*tls.Conn); ok {
+			certs := tlsConn.ConnectionState().PeerCertificates
+			if len(certs) > 0 {
+				return certToPeerInfo(normalizedHost, port, certs[0], true), nil
+			}
+		}
+		return nil, fmt.Errorf("peer did not present a TLS certificate for %s:%d", normalizedHost, port)
 	}
-	if captured != nil {
-		return captured, nil
+
+	if leaf := extractCertFromVerifyError(err); leaf != nil {
+		return certToPeerInfo(normalizedHost, port, leaf, false), nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to inspect TLS certificate for %s:%d: %w", normalizedHost, port, err)
-	}
-	return nil, fmt.Errorf("peer did not present a TLS certificate for %s:%d", normalizedHost, port)
+	return nil, fmt.Errorf("failed to inspect TLS certificate for %s:%d: %w", normalizedHost, port, err)
 }
 
-// ProxyGet executes an HTTP/HTTPS GET request with fail-closed TLS verification:
-// accepts system-CA-trusted chains OR certificates whose exact leaf SHA-256 fingerprint is in
-// PinnedSha256Fingerprints (and within validity window). Never sends headers if TLS verification fails.
-func ProxyGet(ctx context.Context, req ProxyGetRequest) ProxyGetResponse {
-	parsedURL, err := url.Parse(strings.TrimSpace(req.URL))
-	if err != nil || parsedURL.Host == "" || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") {
-		return ProxyGetResponse{Error: "valid http or https url is required"}
+// QueryPortainer executes a strictly allowlisted Portainer API GET request using standard TLS
+// verification (SystemCertPool + optional admin-trusted certificate PEMs). Never uses
+// InsecureSkipVerify and never transmits ApiKey over an untrusted TLS connection.
+func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQueryResponse {
+	scheme := strings.ToLower(strings.TrimSpace(req.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return PortainerQueryResponse{Error: "scheme must be http or https"}
+	}
+	host := strings.ToLower(strings.TrimSpace(req.Host))
+	if err := validateHostPort(host, req.Port); err != nil {
+		return PortainerQueryResponse{Error: err.Error()}
 	}
 
-	host := strings.ToLower(parsedURL.Hostname())
-	port := 443
-	if parsedURL.Scheme == "http" {
-		port = 80
-	}
-	if p := parsedURL.Port(); p != "" {
-		_, _ = fmt.Sscanf(p, "%d", &port)
+	apiPath, err := resolveAllowlistedPortainerPath(req.Operation, req.EndpointId, req.IncludeStopped)
+	if err != nil {
+		return PortainerQueryResponse{Error: err.Error()}
 	}
 
-	pinSet := make(map[string]struct{}, len(req.PinnedSha256Fingerprints))
-	for _, fp := range req.PinnedSha256Fingerprints {
-		norm := strings.ToUpper(strings.TrimSpace(fp))
-		if norm != "" {
-			pinSet[norm] = struct{}{}
+	rootCAs, err := x509.SystemCertPool()
+	if err != nil || rootCAs == nil {
+		rootCAs = x509.NewCertPool()
+	}
+	for _, pemData := range req.TrustedCaPems {
+		if strings.TrimSpace(pemData) != "" {
+			rootCAs.AppendCertsFromPEM([]byte(pemData))
 		}
 	}
 
 	tlsCfg := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, // Custom fail-closed verification enforced in VerifyPeerCertificate.
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			if len(rawCerts) == 0 {
-				return fmt.Errorf("empty server certificate chain")
-			}
-			info, err := buildPeerInfo(host, port, rawCerts)
-			if err != nil {
-				return err
-			}
-			if info.TrustedBySystemCa {
-				return nil
-			}
-			if _, ok := pinSet[info.Sha256Fingerprint]; ok {
-				now := time.Now()
-				if info.NotBefore != nil && now.Before(*info.NotBefore) {
-					return fmt.Errorf("pinned certificate is not yet valid")
-				}
-				if info.NotAfter != nil && now.After(*info.NotAfter) {
-					return fmt.Errorf("pinned certificate has expired")
-				}
-				return nil
-			}
-			return &errUntrustedCert{info: info}
-		},
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    rootCAs,
 	}
 	if net.ParseIP(host) == nil {
 		tlsCfg.ServerName = host
@@ -179,72 +147,95 @@ func ProxyGet(ctx context.Context, req ProxyGetRequest) ProxyGetResponse {
 		},
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
+	targetURL := fmt.Sprintf("%s://%s%s", scheme, net.JoinHostPort(host, strconv.Itoa(req.Port)), apiPath)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return ProxyGetResponse{Error: err.Error()}
+		return PortainerQueryResponse{Error: err.Error()}
 	}
-	for k, v := range req.Headers {
-		if strings.TrimSpace(k) != "" {
-			httpReq.Header.Set(k, v)
-		}
+	httpReq.Header.Set("Accept", "application/json")
+	if strings.TrimSpace(req.ApiKey) != "" {
+		httpReq.Header.Set("X-API-Key", req.ApiKey)
 	}
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		var untrusted *errUntrustedCert
-		if errors.As(err, &untrusted) {
-			return ProxyGetResponse{
-				UntrustedCertificate: untrusted.info,
-				Error:                untrusted.Error(),
+		if leaf := extractCertFromVerifyError(err); leaf != nil {
+			info := certToPeerInfo(host, req.Port, leaf, false)
+			return PortainerQueryResponse{
+				UntrustedCertificate: info,
+				Error:                fmt.Sprintf("untrusted TLS certificate (%s)", info.Sha256Fingerprint),
 			}
 		}
-		return ProxyGetResponse{Error: err.Error()}
+		return PortainerQueryResponse{Error: err.Error()}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
 	if err != nil {
-		return ProxyGetResponse{StatusCode: resp.StatusCode, Error: err.Error()}
+		return PortainerQueryResponse{StatusCode: resp.StatusCode, Error: err.Error()}
 	}
-	return ProxyGetResponse{
+	return PortainerQueryResponse{
 		StatusCode: resp.StatusCode,
 		Body:       string(bodyBytes),
 	}
 }
 
-func buildPeerInfo(host string, port int, rawCerts [][]byte) (*PeerCertificateInfo, error) {
-	leaf, err := x509.ParseCertificate(rawCerts[0])
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse peer certificate: %w", err)
+func resolveAllowlistedPortainerPath(operation, endpointId string, includeStopped bool) (string, error) {
+	switch strings.ToUpper(strings.TrimSpace(operation)) {
+	case "STATUS":
+		return "/api/status", nil
+	case "ENDPOINTS":
+		return "/api/endpoints", nil
+	case "CONTAINERS":
+		eid := strings.TrimSpace(endpointId)
+		if !validEndpointIdRe.MatchString(eid) {
+			return "", fmt.Errorf("invalid endpointId")
+		}
+		return "/api/endpoints/" + eid + "/docker/containers/json?all=" + strconv.FormatBool(includeStopped), nil
+	default:
+		return "", fmt.Errorf("unsupported Portainer operation: %s", operation)
 	}
+}
 
+func validateHostPort(host string, port int) error {
+	if host == "" || strings.ContainsAny(host, "/\\@?#: \t\r\n") && net.ParseIP(host) == nil {
+		return fmt.Errorf("invalid host: %q", host)
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port: %d", port)
+	}
+	return nil
+}
+
+func extractCertFromVerifyError(err error) *x509.Certificate {
+	var unknownAuth x509.UnknownAuthorityError
+	if errors.As(err, &unknownAuth) && unknownAuth.Cert != nil {
+		return unknownAuth.Cert
+	}
+	var hostErr x509.HostnameError
+	if errors.As(err, &hostErr) && hostErr.Certificate != nil {
+		return hostErr.Certificate
+	}
+	var invalidErr x509.CertificateInvalidError
+	if errors.As(err, &invalidErr) && invalidErr.Cert != nil {
+		return invalidErr.Cert
+	}
+	return nil
+}
+
+func certToPeerInfo(host string, port int, leaf *x509.Certificate, trustedBySystem bool) *PeerCertificateInfo {
 	sum := sha256.Sum256(leaf.Raw)
 	parts := make([]string, len(sum))
 	for i, b := range sum {
 		parts[i] = fmt.Sprintf("%02X", b)
 	}
 	fp := strings.Join(parts, ":")
-
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leaf.Raw})
 
 	var sans []string
 	sans = append(sans, leaf.DNSNames...)
 	for _, ip := range leaf.IPAddresses {
 		sans = append(sans, ip.String())
-	}
-
-	intermediates := x509.NewCertPool()
-	for _, raw := range rawCerts[1:] {
-		if c, perr := x509.ParseCertificate(raw); perr == nil {
-			intermediates.AddCert(c)
-		}
-	}
-	trustedBySystem := false
-	if _, verr := leaf.Verify(x509.VerifyOptions{
-		DNSName:       host,
-		Intermediates: intermediates,
-	}); verr == nil {
-		trustedBySystem = true
 	}
 
 	nb := leaf.NotBefore.UTC()
@@ -269,5 +260,5 @@ func buildPeerInfo(host string, port int, rawCerts [][]byte) (*PeerCertificateIn
 		NotAfter:          &na,
 		PemCertificate:    string(pemBytes),
 		TrustedBySystemCa: trustedBySystem,
-	}, nil
+	}
 }

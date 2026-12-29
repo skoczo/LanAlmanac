@@ -287,35 +287,45 @@ paths:
         '401':
           $ref: '#/components/responses/UnauthorizedError'
 
-  /v1/http/proxy-get:
+  /v1/portainer/query:
     post:
-      operationId: proxyHttpGet
-      summary: Execute a fail-closed HTTPS GET with explicit SHA-256 certificate pinning
+      operationId: queryPortainer
+      summary: Execute an allowlisted Portainer API GET request with strict TLS verification
       description: |
-        Executes a GET request using Go's crypto/tls with strict system-CA verification or exact
-        leaf SHA-256 fingerprint pinning. Headers (such as X-API-Key) are never sent if TLS
-        verification fails and are zeroed immediately after the request completes.
+        Executes a strictly allowlisted Portainer API operation (STATUS, ENDPOINTS, or CONTAINERS)
+        using Go's standard crypto/tls verification (SystemCertPool + optional admin-trusted PEMs).
+        Never uses InsecureSkipVerify and zeroes apiKey immediately after the request completes.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [url]
+              required: [scheme, host, port, operation]
               properties:
-                url:
+                scheme:
                   type: string
-                headers:
-                  type: object
-                  additionalProperties:
-                    type: string
-                pinnedSha256Fingerprints:
+                  enum: [http, https]
+                host:
+                  type: string
+                port:
+                  type: integer
+                operation:
+                  type: string
+                  enum: [STATUS, ENDPOINTS, CONTAINERS]
+                endpointId:
+                  type: string
+                includeStopped:
+                  type: boolean
+                apiKey:
+                  type: string
+                trustedCaPems:
                   type: array
                   items:
                     type: string
       responses:
         '200':
-          description: Proxied HTTP response or untrusted certificate summary
+          description: Portainer API response or untrusted certificate summary
         '400':
           $ref: '#/components/responses/BadRequestError'
         '401':
