@@ -33,6 +33,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import org.jboss.logging.Logger;
 
 /**
@@ -43,6 +46,7 @@ import org.jboss.logging.Logger;
 public class ContainerUpdateOrchestrator {
 
     private static final Logger LOG = Logger.getLogger(ContainerUpdateOrchestrator.class);
+    private static final int MAX_CONCURRENT_OCI_CHECKS = 6;
 
     private final PortainerSourceProvider portainerProvider;
     private final PkgWorkerClient pkgWorkerClient;
@@ -99,6 +103,9 @@ public class ContainerUpdateOrchestrator {
                     "Source type " + source.sourceType + " is not yet implemented");
         }
 
+        long startedAtMs = System.currentTimeMillis();
+        LOG.infof("Starting container image scan for source '%s' (%s)", source.name, source.id);
+
         List<ContainerSourceProvider.DiscoveredEnvironment> discoveredEnvs;
         try {
             discoveredEnvs = portainerProvider.discoverEnvironments(source);
@@ -113,6 +120,7 @@ public class ContainerUpdateOrchestrator {
         int totalWorkloads = 0;
         int totalUpdates = 0;
         List<String> newlyNotifiedDescriptions = new ArrayList<>();
+        Semaphore concurrencyLimit = new Semaphore(MAX_CONCURRENT_OCI_CHECKS);
 
         for (ContainerEnvironment env : persistedEnvs) {
             List<ContainerSourceProvider.DiscoveredWorkload> discoveredWorkloads;
@@ -129,22 +137,62 @@ public class ContainerUpdateOrchestrator {
                     QuarkusTransaction.requiringNew()
                             .call(() -> reconcileWorkloads(env.id, discoveredWorkloads));
             totalWorkloads += persistedWorkloads.size();
+            LOG.infof(
+                    "Discovered %d container(s) in environment '%s' of source '%s'",
+                    persistedWorkloads.size(), env.name, source.name);
 
+            List<ContainerWorkload> activeWorkloads = new ArrayList<>();
             for (ContainerWorkload workload : persistedWorkloads) {
                 if (workload.pinPolicy == ContainerPinPolicy.IGNORED) {
                     QuarkusTransaction.requiringNew()
                             .run(() -> ContainerAvailableUpdate.delete("workload.id", workload.id));
-                    continue;
+                } else {
+                    activeWorkloads.add(workload);
                 }
-                WorkloadCheckResult checkResult = checkSingleWorkload(env.name, workload);
-                if (checkResult.updateAvailable()) {
-                    totalUpdates++;
-                    if (checkResult.notificationLine() != null) {
-                        newlyNotifiedDescriptions.add(checkResult.notificationLine());
+            }
+
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Future<WorkloadCheckResult>> futures = new ArrayList<>(activeWorkloads.size());
+                for (ContainerWorkload workload : activeWorkloads) {
+                    futures.add(
+                            executor.submit(
+                                    () -> {
+                                        concurrencyLimit.acquire();
+                                        try {
+                                            return checkSingleWorkload(env.name, workload);
+                                        } finally {
+                                            concurrencyLimit.release();
+                                        }
+                                    }));
+                }
+                for (Future<WorkloadCheckResult> future : futures) {
+                    try {
+                        WorkloadCheckResult checkResult = future.get();
+                        if (checkResult.updateAvailable()) {
+                            totalUpdates++;
+                            if (checkResult.notificationLine() != null) {
+                                newlyNotifiedDescriptions.add(checkResult.notificationLine());
+                            }
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (Exception e) {
+                        LOG.warnf("Concurrent workload check failed: %s", e.getMessage());
                     }
                 }
             }
         }
+
+        LOG.infof(
+                "Completed container image scan for '%s' in %dms: %d env(s), %d workload(s), %d"
+                        + " update(s) (%d new)",
+                source.name,
+                System.currentTimeMillis() - startedAtMs,
+                persistedEnvs.size(),
+                totalWorkloads,
+                totalUpdates,
+                newlyNotifiedDescriptions.size());
 
         QuarkusTransaction.requiringNew()
                 .run(

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   FileText,
   KeyRound,
+  Pencil,
   Plus,
   Radar,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth/auth-context'
 import {
@@ -34,6 +36,7 @@ import {
   testContainerSource,
   triggerSourceScan,
   trustContainerSourceTls,
+  updateContainerSource,
   updateWorkloadPolicy,
   upsertRegistryCredential,
 } from '../lib/api/containers'
@@ -82,6 +85,16 @@ export const ContainersPage: React.FC = () => {
   const [newApiKey, setNewApiKey] = useState('')
   const [newCron, setNewCron] = useState('0 */6 * * *')
   const [newIncludeStopped, setNewIncludeStopped] = useState(false)
+
+  // Edit Source / Rotate Token Modal
+  const [editingSource, setEditingSource] = useState<ContainerSourceDto | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editUrl, setEditUrl] = useState('')
+  const [editApiKey, setEditApiKey] = useState('')
+  const [editCron, setEditCron] = useState('0 */6 * * *')
+  const [editIncludeStopped, setEditIncludeStopped] = useState(false)
+  const [editEnabled, setEditEnabled] = useState(true)
+  const [savingEdit, setSavingEdit] = useState(false)
 
   // Add Registry / GitHub PAT Form
   const [regHost, setRegHost] = useState('')
@@ -237,6 +250,46 @@ export const ContainersPage: React.FC = () => {
       await loadAll()
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Failed to update policy')
+    }
+  }
+
+  const openEditSource = (src: ContainerSourceDto) => {
+    setEditingSource(src)
+    setEditName(src.name)
+    setEditUrl(src.baseUrl)
+    setEditApiKey('')
+    setEditCron(src.cronSchedule)
+    setEditIncludeStopped(src.includeStopped)
+    setEditEnabled(src.enabled)
+  }
+
+  const handleSaveEditSource = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingSource) return
+    setSavingEdit(true)
+    setErrorBanner(null)
+    setStatusBanner(null)
+    try {
+      await updateContainerSource(apiClient, editingSource.id, {
+        name: editName.trim(),
+        baseUrl: editUrl.trim(),
+        apiKey: editApiKey.trim() || undefined,
+        cronSchedule: editCron.trim(),
+        includeStopped: editIncludeStopped,
+        enabled: editEnabled,
+      })
+      setEditingSource(null)
+      setEditApiKey('')
+      setStatusBanner(
+        editApiKey.trim()
+          ? `Updated "${editName.trim()}" and rotated API token in Vault.`
+          : `Updated "${editName.trim()}".`
+      )
+      await loadAll()
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to update source')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -647,13 +700,23 @@ export const ContainersPage: React.FC = () => {
 
                   <div className="flex items-center gap-2">
                     {isAdmin && (
-                      <button
-                        disabled={busySourceId === src.id}
-                        onClick={() => void handleTestSource(src.id)}
-                        className="px-3 py-1.5 rounded-lg bg-bg-base border border-border-subtle text-xs font-medium text-text-primary hover:bg-bg-surface-raised cursor-pointer"
-                      >
-                        Test Connection
-                      </button>
+                      <>
+                        <button
+                          onClick={() => openEditSource(src)}
+                          className="px-3 py-1.5 rounded-lg bg-bg-base border border-border-subtle text-xs font-medium text-text-primary hover:bg-bg-surface-raised inline-flex items-center gap-1.5 cursor-pointer"
+                          title="Edit source or rotate API token"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                        <button
+                          disabled={busySourceId === src.id}
+                          onClick={() => void handleTestSource(src.id)}
+                          className="px-3 py-1.5 rounded-lg bg-bg-base border border-border-subtle text-xs font-medium text-text-primary hover:bg-bg-surface-raised cursor-pointer"
+                        >
+                          Test Connection
+                        </button>
+                      </>
                     )}
                     {isOperator && (
                       <button
@@ -937,6 +1000,119 @@ export const ContainersPage: React.FC = () => {
             void runAutoDetect()
           }}
         />
+      )}
+
+      {editingSource && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-bg-surface border border-border-subtle shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-border-subtle flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-accent-primary" />
+                <h2 className="text-sm font-semibold text-text-primary">
+                  Edit Source / Rotate Token
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingSource(null)}
+                className="p-1 rounded-lg text-text-secondary hover:text-text-primary cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditSource} className="p-5 space-y-4">
+              <div className="space-y-1">
+                <label htmlFor="edit-src-name" className="text-xs font-medium text-text-secondary">
+                  Source Name
+                </label>
+                <input
+                  id="edit-src-name"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-primary"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-src-url" className="text-xs font-medium text-text-secondary">
+                  Portainer URL
+                </label>
+                <input
+                  id="edit-src-url"
+                  required
+                  type="url"
+                  value={editUrl}
+                  onChange={(e) => setEditUrl(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-primary font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-src-token" className="text-xs font-medium text-text-secondary">
+                  New Portainer API Token (leave blank to keep current)
+                </label>
+                <input
+                  id="edit-src-token"
+                  type="password"
+                  value={editApiKey}
+                  onChange={(e) => setEditApiKey(e.target.value)}
+                  placeholder="ptr_... (leave empty to keep existing token)"
+                  className="w-full px-3 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-primary font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-src-cron" className="text-xs font-medium text-text-secondary">
+                  Scan Schedule (Cron)
+                </label>
+                <input
+                  id="edit-src-cron"
+                  value={editCron}
+                  onChange={(e) => setEditCron(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-primary font-mono"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-4">
+                <label className="inline-flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editEnabled}
+                    onChange={(e) => setEditEnabled(e.target.checked)}
+                  />
+                  <span>Scheduled scans enabled</span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editIncludeStopped}
+                    onChange={(e) => setEditIncludeStopped(e.target.checked)}
+                  />
+                  <span>Include stopped containers</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSource(null)}
+                  className="px-4 py-2 rounded-lg bg-bg-base border border-border-subtle text-xs text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-lg bg-accent-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   )

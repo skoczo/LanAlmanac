@@ -202,6 +202,24 @@ export async function createContainerSource(
   })
 }
 
+export async function updateContainerSource(
+  apiClient: ApiFetch,
+  id: string,
+  payload: {
+    name?: string
+    baseUrl?: string
+    apiKey?: string
+    includeStopped?: boolean
+    cronSchedule?: string
+    enabled?: boolean
+  }
+): Promise<ContainerSourceDto> {
+  return apiClient<ContainerSourceDto>(`/api/containers/sources/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function deleteContainerSource(apiClient: ApiFetch, id: string): Promise<void> {
   await apiClient<void>(`/api/containers/sources/${id}`, { method: 'DELETE' })
 }
