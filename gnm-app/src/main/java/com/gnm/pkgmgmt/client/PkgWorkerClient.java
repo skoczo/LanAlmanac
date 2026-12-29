@@ -8,6 +8,7 @@ import com.gnm.model.PhysicalDevice;
 import com.gnm.model.ThreatEvent;
 import com.gnm.model.enums.CredentialType;
 import com.gnm.pkgmgmt.client.CredentialResolver.ResolvedCandidate;
+import com.gnm.pkgmgmt.client.dto.OciWorkerDtos;
 import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.ApiError;
 import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.AuthConfig;
 import com.gnm.pkgmgmt.client.dto.WorkerContractDtos.CancelResponse;
@@ -484,6 +485,16 @@ public class PkgWorkerClient {
                 Map.of(),
                 CancelResponse.class,
                 Duration.ofSeconds(10));
+    }
+
+    public OciWorkerDtos.OciCheckUpdatesResponse checkOciUpdates(
+            OciWorkerDtos.OciCheckUpdatesRequest request) {
+        return sendSignedJson(
+                "POST",
+                "/v1/oci/check-updates",
+                request,
+                OciWorkerDtos.OciCheckUpdatesResponse.class,
+                Duration.ofSeconds(30));
     }
 
     private <T> AuthenticatedCallResult<T> executeWithCredentialFallback(

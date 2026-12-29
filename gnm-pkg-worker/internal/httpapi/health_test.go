@@ -77,8 +77,8 @@ func TestHealthEndpoint_ReturnsContractMetadata(t *testing.T) {
 	if resp.Implementation != "go" {
 		t.Errorf("implementation = %q, want go", resp.Implementation)
 	}
-	if len(resp.SupportedTransports) != 1 || resp.SupportedTransports[0] != "SSH" {
-		t.Errorf("supportedTransports = %v, want [SSH]", resp.SupportedTransports)
+	if len(resp.SupportedTransports) != 2 || resp.SupportedTransports[0] != "SSH" || resp.SupportedTransports[1] != "OCI_REGISTRY" {
+		t.Errorf("supportedTransports = %v, want [SSH OCI_REGISTRY]", resp.SupportedTransports)
 	}
 	if len(resp.SupportedParsers) != 4 {
 		t.Errorf("supportedParsers = %v, want 4 parsers", resp.SupportedParsers)

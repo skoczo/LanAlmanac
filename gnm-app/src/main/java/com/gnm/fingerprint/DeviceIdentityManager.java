@@ -816,9 +816,9 @@ public class DeviceIdentityManager {
                 } else if (port == 80 || port == 8080 || port == 9000 || port == 8123) {
                     ns.serviceType = "HTTP";
                     ns.label = "Web UI";
-                } else if (port == 443 || port == 8443 || port == 8006) {
+                } else if (port == 443 || port == 8443 || port == 8006 || port == 9443) {
                     ns.serviceType = "HTTPS";
-                    ns.label = "Secure Web UI";
+                    ns.label = port == 9443 ? "Portainer HTTPS" : "Secure Web UI";
                 } else if (port == 161) {
                     ns.serviceType = "SNMP";
                     ns.label = "SNMP Agent";

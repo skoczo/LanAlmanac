@@ -26,6 +26,7 @@ import {
 import { Terminal } from '../components/Terminal'
 import { DevicePackagesTab } from '../components/packages/DevicePackagesTab'
 import { DeviceVulnerabilitiesTab } from '../components/packages/DeviceVulnerabilitiesTab'
+import { DeviceContainersTab } from '../components/device/DeviceContainersTab'
 import { DeviceIdentitiesTab } from '../components/device/DeviceIdentitiesTab'
 import { DeviceFingerprintTab } from '../components/device/DeviceFingerprintTab'
 import { DeviceCorrelationTab } from '../components/device/DeviceCorrelationTab'
@@ -42,6 +43,7 @@ import { useNavigate } from '@tanstack/react-router'
 type TabType =
   | 'overview'
   | 'packages'
+  | 'containers'
   | 'vulnerabilities'
   | 'identities'
   | 'fingerprint'
@@ -69,6 +71,7 @@ export const DeviceDetail: React.FC = () => {
     const validTabs: TabType[] = [
       'overview',
       'packages',
+      'containers',
       'vulnerabilities',
       'identities',
       'fingerprint',
@@ -535,6 +538,7 @@ export const DeviceDetail: React.FC = () => {
           ? [
               { id: 'overview', label: 'Overview' },
               { id: 'packages', label: 'Packages & Updates' },
+              { id: 'containers', label: 'Containers' },
               { id: 'vulnerabilities', label: 'Vulnerabilities' },
               { id: 'services', label: 'Services' },
               { id: 'credentials', label: 'Credentials' },
@@ -1905,6 +1909,7 @@ export const DeviceDetail: React.FC = () => {
         {activeTab === 'packages' && (
           <DevicePackagesTab deviceId={device.id} rebootRequired={device.rebootRequired} />
         )}
+        {activeTab === 'containers' && <DeviceContainersTab deviceId={device.id} />}
         {activeTab === 'vulnerabilities' && <DeviceVulnerabilitiesTab deviceId={device.id} />}
       </div>
     </div>
