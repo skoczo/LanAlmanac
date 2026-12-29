@@ -4,7 +4,7 @@ plugins {
     eclipse
     checkstyle
     pmd
-    id("io.quarkus") version "3.38.1"
+    id("io.quarkus") version "4.0.2.1"
     id("info.solidsoft.pitest") version "1.19.0"
 }
 
