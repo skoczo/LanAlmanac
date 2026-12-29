@@ -119,6 +119,13 @@ func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQue
 		return PortainerQueryResponse{Error: err.Error()}
 	}
 
+	resolvedIP, err := resolveSafeTargetIP(ctx, host)
+	if err != nil {
+		return PortainerQueryResponse{Error: err.Error()}
+	}
+	portNum := req.Port
+	dialAddr := net.JoinHostPort(resolvedIP, strconv.Itoa(portNum))
+
 	rootCAs, err := x509.SystemCertPool()
 	if err != nil || rootCAs == nil {
 		rootCAs = x509.NewCertPool()
@@ -132,26 +139,34 @@ func QueryPortainer(ctx context.Context, req PortainerQueryRequest) PortainerQue
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		RootCAs:    rootCAs,
-	}
-	if net.ParseIP(host) == nil {
-		tlsCfg.ServerName = host
+		ServerName: host,
 	}
 
+	netDialer := &net.Dialer{Timeout: dialTimeout}
 	client := &http.Client{
 		Timeout: requestTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: func(dialCtx context.Context, network, _ string) (net.Conn, error) {
+				return netDialer.DialContext(dialCtx, network, dialAddr)
+			},
 			TLSHandshakeTimeout: dialTimeout,
 			TLSClientConfig:     tlsCfg,
 		},
 	}
 
-	targetURL := fmt.Sprintf("%s://%s%s", scheme, net.JoinHostPort(host, strconv.Itoa(req.Port)), apiPath)
+	// Use fixed internal authority on the request URL; DialContext connects to the validated
+	// resolvedIP and Host/SNI carry the validated Portainer host.
+	fixedAuthority := "portainer.internal"
+	targetURL := scheme + "://" + fixedAuthority + apiPath
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return PortainerQueryResponse{Error: err.Error()}
 	}
+	httpReq.Host = net.JoinHostPort(host, strconv.Itoa(portNum))
 	httpReq.Header.Set("Accept", "application/json")
 	if strings.TrimSpace(req.ApiKey) != "" {
 		httpReq.Header.Set("X-API-Key", req.ApiKey)
@@ -203,6 +218,34 @@ func validateHostPort(host string, port int) error {
 	}
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("invalid port: %d", port)
+	}
+	return nil
+}
+
+// resolveSafeTargetIP resolves host to an IP address and rejects link-local / cloud metadata
+// (169.254.0.0/16, fe80::/10), unspecified (0.0.0.0, ::), and multicast addresses to prevent SSRF.
+func resolveSafeTargetIP(ctx context.Context, host string) (string, error) {
+	if ip := net.ParseIP(host); ip != nil {
+		if err := checkSafeIP(ip); err != nil {
+			return "", err
+		}
+		return ip.String(), nil
+	}
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+	if err != nil || len(ips) == 0 {
+		return "", fmt.Errorf("failed to resolve host %q", host)
+	}
+	for _, ip := range ips {
+		if err := checkSafeIP(ip); err != nil {
+			return "", err
+		}
+	}
+	return ips[0].String(), nil
+}
+
+func checkSafeIP(ip net.IP) error {
+	if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return fmt.Errorf("blocked target IP address: %s", ip.String())
 	}
 	return nil
 }

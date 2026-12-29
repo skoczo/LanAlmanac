@@ -101,4 +101,15 @@ func TestEmptyIssuerPortainerStyleCert(t *testing.T) {
 	if receivedApiKey != "secret-token" {
 		t.Fatalf("expected X-API-Key header to be sent when trusted, got %q", receivedApiKey)
 	}
+
+	// 4. Link-local / cloud metadata IP MUST be blocked (SSRF protection)
+	metaBlocked := QueryPortainer(context.Background(), PortainerQueryRequest{
+		Scheme:    "http",
+		Host:      "169.254.169.254",
+		Port:      80,
+		Operation: "STATUS",
+	})
+	if metaBlocked.Error == "" {
+		t.Fatalf("expected cloud metadata IP to be blocked")
+	}
 }
