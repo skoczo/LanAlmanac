@@ -145,21 +145,29 @@ public class TlsTrustService {
         validatePort(port);
 
         List<X509Certificate[]> capturedChains = new ArrayList<>();
+        X509TrustManager systemTm = loadSystemTrustManager();
         X509TrustManager capturingTm =
                 new X509TrustManager() {
                     @Override
-                    public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+                    public void checkClientTrusted(X509Certificate[] chain, String authType)
+                            throws CertificateException {
+                        systemTm.checkClientTrusted(chain, authType);
+                    }
 
                     @Override
-                    public void checkServerTrusted(X509Certificate[] chain, String authType) {
+                    public void checkServerTrusted(X509Certificate[] chain, String authType)
+                            throws CertificateException {
                         if (chain != null && chain.length > 0) {
                             capturedChains.add(chain);
                         }
+                        // Always enforce real CA verification so untrusted handshakes abort
+                        // immediately after capturing the peer certificate for admin review.
+                        systemTm.checkServerTrusted(chain, authType);
                     }
 
                     @Override
                     public X509Certificate[] getAcceptedIssuers() {
-                        return new X509Certificate[0];
+                        return systemTm.getAcceptedIssuers();
                     }
                 };
 
