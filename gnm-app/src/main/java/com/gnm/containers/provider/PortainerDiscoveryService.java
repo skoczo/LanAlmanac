@@ -9,7 +9,10 @@ import com.gnm.containers.tls.UntrustedTlsCertificateException;
 import com.gnm.model.NetworkIdentity;
 import com.gnm.model.NetworkService;
 import com.gnm.model.PhysicalDevice;
+import com.gnm.pkgmgmt.client.PkgWorkerClient;
+import com.gnm.pkgmgmt.client.dto.OciWorkerDtos;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -39,6 +42,8 @@ public class PortainerDiscoveryService {
 
     private final TlsTrustService tlsTrustService;
     private final ObjectMapper objectMapper;
+
+    @Inject Instance<PkgWorkerClient> pkgWorkerClientInstance;
 
     @Inject
     public PortainerDiscoveryService(TlsTrustService tlsTrustService, ObjectMapper objectMapper) {
@@ -199,6 +204,67 @@ public class PortainerDiscoveryService {
                                 untrusted.get().getPeerCertificate(),
                                 alreadyConfigured));
             }
+            if (isHttps && TlsTrustService.isJavaCertParseFailure(e)) {
+                return probeViaPkgWorker(
+                        deviceId, deviceName, ip, port, baseUrl, alreadyConfigured);
+            }
+            return Optional.empty();
+        }
+    }
+
+    private Optional<DiscoveredPortainerCandidate> probeViaPkgWorker(
+            UUID deviceId,
+            String deviceName,
+            String ip,
+            int port,
+            String baseUrl,
+            boolean alreadyConfigured) {
+        if (pkgWorkerClientInstance == null || !pkgWorkerClientInstance.isResolvable()) {
+            return Optional.empty();
+        }
+        try {
+            Set<String> pins = tlsTrustService.getPinnedFingerprints(ip, port);
+            OciWorkerDtos.HttpProxyGetResponse resp =
+                    pkgWorkerClientInstance
+                            .get()
+                            .proxyGet(
+                                    new OciWorkerDtos.HttpProxyGetRequest(
+                                            baseUrl + "/api/status",
+                                            java.util.Map.of("Accept", "application/json"),
+                                            List.copyOf(pins)));
+            if (resp.untrustedCertificate() != null) {
+                return Optional.of(
+                        new DiscoveredPortainerCandidate(
+                                deviceId,
+                                deviceName,
+                                ip,
+                                port,
+                                baseUrl,
+                                null,
+                                false,
+                                TlsVerificationStatus.UNTRUSTED_CERT,
+                                tlsTrustService.fromWorkerPeerCert(resp.untrustedCertificate()),
+                                alreadyConfigured));
+            }
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                String version = parsePortainerVersion(resp.body());
+                if (version != null) {
+                    return Optional.of(
+                            new DiscoveredPortainerCandidate(
+                                    deviceId,
+                                    deviceName,
+                                    ip,
+                                    port,
+                                    baseUrl,
+                                    version,
+                                    true,
+                                    TlsVerificationStatus.TRUSTED,
+                                    null,
+                                    alreadyConfigured));
+                }
+            }
+            return Optional.empty();
+        } catch (Exception ignored) {
             return Optional.empty();
         }
     }

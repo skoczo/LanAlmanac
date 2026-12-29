@@ -195,5 +195,34 @@ class TlsTrustServiceTest {
                 () -> service.inspectPeerCertificate("127.0.0.1", 70000));
         assertThrows(
                 IllegalStateException.class, () -> service.inspectPeerCertificate("127.0.0.1", 1));
+
+        // Java 21 Portainer empty-Issuer cert parse failure detection & worker DTO mapping
+        assertTrue(
+                TlsTrustService.isJavaCertParseFailure(
+                        new RuntimeException(
+                                "(bad_certificate) Failed to parse server certificates")));
+        assertTrue(
+                TlsTrustService.isJavaCertParseFailure(
+                        new RuntimeException(
+                                "outer",
+                                new RuntimeException(
+                                        "Empty issuer DN not allowed in X509Certificates"))));
+        assertFalse(
+                TlsTrustService.isJavaCertParseFailure(new RuntimeException("connection reset")));
+        var mapped =
+                service.fromWorkerPeerCert(
+                        new com.gnm.pkgmgmt.client.dto.OciWorkerDtos.WorkerPeerCertDto(
+                                "192.168.1.177",
+                                9443,
+                                "aa:bb:cc",
+                                "(empty)",
+                                "(empty)",
+                                "192.168.1.177",
+                                null,
+                                null,
+                                "-----BEGIN CERTIFICATE-----\n...",
+                                false));
+        assertEquals("AA:BB:CC", mapped.sha256Fingerprint());
+        assertFalse(mapped.trustedByPin());
     }
 }

@@ -497,6 +497,24 @@ public class PkgWorkerClient {
                 Duration.ofSeconds(30));
     }
 
+    public OciWorkerDtos.WorkerPeerCertDto inspectTlsCertificate(String host, int port) {
+        return sendSignedJson(
+                "POST",
+                "/v1/tls/inspect",
+                new OciWorkerDtos.TlsInspectRequest(host, port),
+                OciWorkerDtos.WorkerPeerCertDto.class,
+                Duration.ofSeconds(15));
+    }
+
+    public OciWorkerDtos.HttpProxyGetResponse proxyGet(OciWorkerDtos.HttpProxyGetRequest request) {
+        return sendSignedJson(
+                "POST",
+                "/v1/http/proxy-get",
+                request,
+                OciWorkerDtos.HttpProxyGetResponse.class,
+                Duration.ofSeconds(25));
+    }
+
     private <T> AuthenticatedCallResult<T> executeWithCredentialFallback(
             PhysicalDevice device, Function<SshTarget, T> action) {
         if (!vaultEngine.isUnsealed()) {

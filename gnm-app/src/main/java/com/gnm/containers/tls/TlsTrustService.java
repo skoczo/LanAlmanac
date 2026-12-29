@@ -1,7 +1,11 @@
 package com.gnm.containers.tls;
 
 import com.gnm.containers.model.TrustedTlsCertificate;
+import com.gnm.pkgmgmt.client.PkgWorkerClient;
+import com.gnm.pkgmgmt.client.dto.OciWorkerDtos;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
+import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -44,6 +48,8 @@ import javax.net.ssl.X509TrustManager;
 public class TlsTrustService {
 
     private static final int HANDSHAKE_TIMEOUT_MS = 5_000;
+
+    @Inject Instance<PkgWorkerClient> pkgWorkerClientInstance;
 
     public record PeerCertificateInfo(
             String host,
@@ -186,6 +192,13 @@ public class TlsTrustService {
             }
         } catch (Exception e) {
             if (capturedChains.isEmpty()) {
+                if (isJavaCertParseFailure(e)) {
+                    Optional<PeerCertificateInfo> viaWorker =
+                            inspectViaPkgWorker(normalizedHost, port);
+                    if (viaWorker.isPresent()) {
+                        return viaWorker.get();
+                    }
+                }
                 throw new IllegalStateException(
                         "Failed to inspect TLS certificate for "
                                 + normalizedHost
@@ -379,6 +392,64 @@ public class TlsTrustService {
         List<TrustedTlsCertificate> certs =
                 TrustedTlsCertificate.list("host = ?1 and port = ?2", normalizedHost, port);
         return certs.stream().map(c -> c.pemCertificate).toList();
+    }
+
+    public Set<String> getPinnedFingerprints(String host, int port) {
+        return loadPinnedFingerprints(normalizeHost(host), port);
+    }
+
+    /**
+     * Detects JDK 21 strict X.509 parsing rejections (such as Portainer's default Go-generated
+     * self-signed certificate with an empty Issuer DN) so callers can fall back to the Go worker's
+     * {@code crypto/tls} stack while keeping fail-closed SHA-256 fingerprint pinning.
+     */
+    public static boolean isJavaCertParseFailure(Throwable t) {
+        Throwable cur = t;
+        while (cur != null) {
+            String msg = cur.getMessage();
+            if (msg != null
+                    && (msg.contains("Failed to parse server certificates")
+                            || msg.contains("Empty issuer DN")
+                            || msg.contains("CertificateParsingException"))) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    public PeerCertificateInfo fromWorkerPeerCert(OciWorkerDtos.WorkerPeerCertDto w) {
+        String normalizedHost = normalizeHost(w.host());
+        Set<String> pins = loadPinnedFingerprints(normalizedHost, w.port());
+        String fp = normalizeFingerprint(w.sha256Fingerprint());
+        return new PeerCertificateInfo(
+                normalizedHost,
+                w.port(),
+                fp,
+                w.subjectDn(),
+                w.issuerDn(),
+                w.sans(),
+                w.notBefore(),
+                w.notAfter(),
+                w.pemCertificate(),
+                w.trustedBySystemCa(),
+                pins.contains(fp));
+    }
+
+    private Optional<PeerCertificateInfo> inspectViaPkgWorker(String normalizedHost, int port) {
+        if (pkgWorkerClientInstance == null || !pkgWorkerClientInstance.isResolvable()) {
+            return Optional.empty();
+        }
+        try {
+            OciWorkerDtos.WorkerPeerCertDto w =
+                    pkgWorkerClientInstance.get().inspectTlsCertificate(normalizedHost, port);
+            if (w == null || w.sha256Fingerprint() == null || w.sha256Fingerprint().isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(fromWorkerPeerCert(w));
+        } catch (Exception ignored) {
+            return Optional.empty();
+        }
     }
 
     public static Optional<UntrustedTlsCertificateException> findUntrustedCertCause(Throwable t) {

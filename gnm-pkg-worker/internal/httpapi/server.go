@@ -85,6 +85,8 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /v1/patch/execute", reg.handlePatchExecute)
 	mux.HandleFunc("POST /v1/executions/{executionId}/cancel", reg.handleCancelExecution)
 	mux.HandleFunc("POST /v1/oci/check-updates", handleOciCheckUpdates)
+	mux.HandleFunc("POST /v1/tls/inspect", handleTlsInspect)
+	mux.HandleFunc("POST /v1/http/proxy-get", handleHttpProxyGet)
 
 	return authMW(mux), nil
 }

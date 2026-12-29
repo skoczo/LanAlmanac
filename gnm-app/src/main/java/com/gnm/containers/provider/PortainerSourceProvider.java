@@ -7,8 +7,11 @@ import com.gnm.containers.model.ContainerSource;
 import com.gnm.containers.model.ContainerSourceType;
 import com.gnm.containers.tls.TlsTrustService;
 import com.gnm.containers.tls.UntrustedTlsCertificateException;
+import com.gnm.pkgmgmt.client.PkgWorkerClient;
+import com.gnm.pkgmgmt.client.dto.OciWorkerDtos;
 import com.gnm.service.VaultEngine;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -18,8 +21,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javax.net.ssl.SSLContext;
 
 /**
@@ -37,6 +43,8 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
     private final TlsTrustService tlsTrustService;
     private final VaultEngine vaultEngine;
     private final ObjectMapper objectMapper;
+
+    @Inject Instance<PkgWorkerClient> pkgWorkerClientInstance;
 
     @Inject
     public PortainerSourceProvider(
@@ -212,6 +220,9 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
+            if (TlsTrustService.isJavaCertParseFailure(e)) {
+                return executeGetViaPkgWorker(baseUrl, targetUri, path, apiKeyBytes);
+            }
             throw new IllegalStateException(
                     "Portainer request failed for " + path + ": " + e.getMessage(), e);
         } finally {
@@ -219,6 +230,54 @@ public class PortainerSourceProvider implements ContainerSourceProvider {
                 Arrays.fill(apiKeyBytes, (byte) 0);
             }
         }
+    }
+
+    private String executeGetViaPkgWorker(
+            String baseUrl, URI targetUri, String path, byte[] apiKeyBytes) {
+        if (pkgWorkerClientInstance == null || !pkgWorkerClientInstance.isResolvable()) {
+            throw new IllegalStateException(
+                    "Portainer TLS certificate cannot be parsed by Java 21 and gnm-pkg-worker is"
+                            + " unavailable");
+        }
+        TlsTrustService.HostPort hp = TlsTrustService.parseHostPort(baseUrl, null);
+        Set<String> pins = tlsTrustService.getPinnedFingerprints(hp.host(), hp.port());
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Accept", "application/json");
+        if (apiKeyBytes != null && apiKeyBytes.length > 0) {
+            headers.put("X-API-Key", new String(apiKeyBytes, StandardCharsets.UTF_8));
+        }
+
+        OciWorkerDtos.HttpProxyGetResponse resp =
+                pkgWorkerClientInstance
+                        .get()
+                        .proxyGet(
+                                new OciWorkerDtos.HttpProxyGetRequest(
+                                        targetUri.toString(), headers, List.copyOf(pins)));
+        if (resp.untrustedCertificate() != null) {
+            TlsTrustService.PeerCertificateInfo info =
+                    tlsTrustService.fromWorkerPeerCert(resp.untrustedCertificate());
+            throw new IllegalStateException(
+                    "Untrusted TLS certificate",
+                    new UntrustedTlsCertificateException(
+                            "Untrusted TLS certificate for "
+                                    + info.host()
+                                    + ":"
+                                    + info.port()
+                                    + " (SHA-256: "
+                                    + info.sha256Fingerprint()
+                                    + "). An administrator must explicitly trust this certificate.",
+                            info,
+                            null));
+        }
+        if (resp.error() != null && !resp.error().isBlank()) {
+            throw new IllegalStateException(
+                    "Portainer request failed via worker for " + path + ": " + resp.error());
+        }
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            throw new IllegalStateException(
+                    "Portainer returned HTTP " + resp.statusCode() + " for " + path);
+        }
+        return resp.body();
     }
 
     private static String normalizeBaseUrl(String baseUrl) {
