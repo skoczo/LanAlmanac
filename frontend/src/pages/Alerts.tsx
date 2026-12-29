@@ -447,171 +447,161 @@ export const Alerts: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in select-none">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Security Alerts</h1>
-          <p className="text-text-secondary text-sm">Manage network threats and device mutations</p>
+    <div className="space-y-4 w-full max-w-[1680px]">
+      {/* Compact Header with Inline Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+        <div className="flex items-center gap-3">
+          <h1 className="text-base font-semibold text-text-primary tracking-tight">Security Alerts</h1>
+          <span
+            className={`px-2 py-0.5 rounded font-mono text-xs font-medium border ${
+              activeThreats.length > 0
+                ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+            }`}
+          >
+            {activeThreats.length} unresolved
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGroupByDevice(!groupByDevice)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+              groupByDevice
+                ? 'bg-bg-surface-raised border-border-subtle text-text-primary'
+                : 'bg-bg-surface border-border-subtle text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            {groupByDevice ? 'Grouped by Device' : 'Flat List'}
+          </button>
+
+          {activeThreats.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleResolveAll()}
+              disabled={resolvingAll}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-red-500/10 border border-red-500/25 hover:bg-red-500/20 text-red-400 text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              {resolvingAll ? 'Resolving...' : 'Resolve All'}
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* Active Alerts Section */}
-        <div className="bg-bg-surface border border-border-subtle rounded-2xl p-6 shadow-lg flex flex-col space-y-5">
-          <div className="flex flex-wrap items-center justify-between border-b border-border-subtle pb-4 gap-3">
-            <div className="flex items-center gap-3">
-              <ShieldAlert className="w-6 h-6 text-accent-danger" />
-              <h2 className="text-lg font-bold tracking-tight">Active Alerts</h2>
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-accent-danger/20 text-accent-danger border border-accent-danger/30">
-                {activeThreats.length} Unresolved
-              </span>
+        <div className="space-y-3">
+          {activeThreats.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 bg-bg-surface border border-border-subtle rounded-lg text-text-muted">
+              <ShieldCheck className="w-7 h-7 mb-2 text-emerald-400" />
+              <p className="text-xs font-medium text-text-primary">No active alerts</p>
+              <p className="text-xs text-text-secondary mt-0.5">All network threats are resolved.</p>
             </div>
+          ) : groupByDevice ? (
+            <div className="space-y-3">
+              {deviceGroups.map((group) => {
+                const isCollapsed = collapsedDevices[group.deviceId] ?? false
+                const limit = deviceDisplayLimit[group.deviceId] || 10
+                const visibleThreats = group.threats.slice(0, limit)
+                const hasMore = group.threats.length > limit
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setGroupByDevice(!groupByDevice)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                  groupByDevice
-                    ? 'bg-accent-primary/20 border-accent-primary/50 text-accent-primary'
-                    : 'bg-bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                {groupByDevice ? 'Grouped by Device' : 'Flat List'}
-              </button>
+                return (
+                  <div
+                    key={group.deviceId}
+                    className="border border-border-subtle rounded-lg bg-bg-surface overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 bg-[#0c0c0e] border-b border-border-subtle">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedDevices((prev) => ({
+                            ...prev,
+                            [group.deviceId]: !isCollapsed
+                          }))
+                        }
+                        className="flex items-center gap-2.5 text-left focus:outline-none cursor-pointer"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="w-4 h-4 text-text-muted" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-text-muted" />
+                        )}
+                        <Network className="w-3.5 h-3.5 text-text-secondary" />
+                        <span className="font-medium text-xs text-text-primary">{group.name}</span>
+                        <span className="text-[11px] font-mono px-1.5 py-0.2 rounded bg-red-500/10 text-red-400 border border-red-500/20">
+                          {group.threats.length}
+                        </span>
+                        <span
+                          className={`text-[10px] font-semibold uppercase px-1.5 py-0.2 rounded ${
+                            group.highestSeverity === 'CRITICAL'
+                              ? 'bg-red-500/15 text-red-400'
+                              : group.highestSeverity === 'HIGH'
+                              ? 'bg-orange-500/15 text-orange-400'
+                              : 'bg-amber-500/15 text-amber-400'
+                          }`}
+                        >
+                          {group.highestSeverity}
+                        </span>
+                      </button>
 
-              {activeThreats.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleResolveAll()}
-                  disabled={resolvingAll}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-danger/20 border border-accent-danger/40 hover:bg-accent-danger/30 text-accent-danger text-xs font-semibold transition-colors disabled:opacity-50"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  {resolvingAll ? 'Resolving...' : 'Resolve All Alerts'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex-1 space-y-4">
-            {activeThreats.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-text-muted">
-                <ShieldCheck className="w-10 h-10 mb-3 text-accent-success opacity-80" />
-                <p className="text-sm font-semibold text-text-primary">No active alerts</p>
-                <p className="text-xs">Your network is clean and all threats are resolved.</p>
-              </div>
-            ) : groupByDevice ? (
-              <div className="space-y-4">
-                {deviceGroups.map((group) => {
-                  const isCollapsed = collapsedDevices[group.deviceId] ?? false
-                  const limit = deviceDisplayLimit[group.deviceId] || 10
-                  const visibleThreats = group.threats.slice(0, limit)
-                  const hasMore = group.threats.length > limit
-
-                  return (
-                    <div
-                      key={group.deviceId}
-                      className="border border-border-subtle rounded-xl bg-bg-surface-raised/40 overflow-hidden"
-                    >
-                      <div className="p-4 flex flex-wrap items-center justify-between gap-3 bg-bg-surface-raised border-b border-border-subtle/50">
+                      {group.deviceId !== 'unassociated' && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setCollapsedDevices((prev) => ({
-                              ...prev,
-                              [group.deviceId]: !isCollapsed
-                            }))
-                          }
-                          className="flex items-center gap-3 text-left focus:outline-none cursor-pointer"
+                          onClick={() => void handleResolveDevice(group.deviceId)}
+                          disabled={resolvingDevice === group.deviceId}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-bg-surface-raised hover:bg-zinc-800 border border-border-subtle text-text-primary text-xs font-medium rounded transition-colors disabled:opacity-50 cursor-pointer"
                         >
-                          {isCollapsed ? (
-                            <ChevronRight className="w-4 h-4 text-text-muted" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-text-muted" />
-                          )}
-                          <div className="flex items-center gap-2">
-                            <Network className="w-4 h-4 text-accent-primary" />
-                            <span className="font-bold text-sm text-text-primary">{group.name}</span>
-                          </div>
-                          <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-accent-danger/15 text-accent-danger border border-accent-danger/30">
-                            {group.threats.length} alert{group.threats.length === 1 ? '' : 's'}
-                          </span>
-                          <span
-                            className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                              group.highestSeverity === 'CRITICAL'
-                                ? 'bg-red-500/20 text-red-500 border border-red-500/50'
-                                : group.highestSeverity === 'HIGH'
-                                ? 'bg-accent-danger/20 text-accent-danger'
-                                : 'bg-accent-warning/20 text-accent-warning'
-                            }`}
-                          >
-                            {group.highestSeverity}
-                          </span>
+                          <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
+                          {resolvingDevice === group.deviceId ? 'Resolving...' : 'Resolve Group'}
                         </button>
-
-                        <div className="flex items-center gap-2">
-                          {group.deviceId !== 'unassociated' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleResolveDevice(group.deviceId)}
-                              disabled={resolvingDevice === group.deviceId}
-                              className="flex items-center gap-1.5 px-3 py-1.5 bg-accent-primary/10 hover:bg-accent-primary/20 border border-accent-primary/30 text-accent-primary text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
-                            >
-                              <CheckCircle className="w-3.5 h-3.5" />
-                              {resolvingDevice === group.deviceId ? 'Resolving...' : 'Mark Group Viewed/Resolved'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {!isCollapsed && (
-                        <div className="p-4 space-y-3">
-                          {visibleThreats.map(renderThreatCard)}
-
-                          {hasMore && (
-                            <div className="pt-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDeviceDisplayLimit((prev) => ({
-                                    ...prev,
-                                    [group.deviceId]: limit + 50
-                                  }))
-                                }
-                                className="px-4 py-2 rounded-lg bg-bg-surface border border-border-subtle hover:border-text-secondary text-xs text-text-secondary hover:text-text-primary font-semibold transition-colors cursor-pointer"
-                              >
-                                Showing {limit} of {group.threats.length} alerts. Show more...
-                              </button>
-                            </div>
-                          )}
-                        </div>
                       )}
                     </div>
-                  )
-                })}
-              </div>
-            ) : (
-              activeThreats.map(renderThreatCard)
-            )}
-          </div>
+
+                    {!isCollapsed && (
+                      <div className="p-3 space-y-2.5">
+                        {visibleThreats.map(renderThreatCard)}
+
+                        {hasMore && (
+                          <div className="pt-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeviceDisplayLimit((prev) => ({
+                                  ...prev,
+                                  [group.deviceId]: limit + 50
+                                }))
+                              }
+                              className="px-3 py-1.5 rounded-md bg-bg-surface-raised border border-border-subtle text-xs text-text-secondary hover:text-text-primary font-medium transition-colors cursor-pointer"
+                            >
+                              Showing {limit} of {group.threats.length} alerts — show more
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <div className="space-y-2.5">{activeThreats.map(renderThreatCard)}</div>
+          )}
         </div>
 
         {/* Resolved Alerts Section */}
         {resolvedThreats.length > 0 && (
-          <div className="bg-bg-surface border border-border-subtle rounded-2xl p-6 shadow-lg flex flex-col space-y-5 opacity-90">
-            <div className="flex items-center justify-between border-b border-border-subtle pb-4">
-              <div className="flex items-center gap-3">
-                <CheckCircle className="w-6 h-6 text-text-muted" />
-                <h2 className="text-lg font-bold tracking-tight text-text-secondary">Resolved History</h2>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-bg-surface-raised text-text-muted border border-border-subtle">
-                {resolvedThreats.length} Resolved
-              </span>
+          <div className="space-y-2.5 pt-2">
+            <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                Resolved History
+              </h2>
+              <span className="font-mono text-xs text-text-muted">{resolvedThreats.length} resolved</span>
             </div>
 
-            <div className="flex-1 space-y-4">
+            <div className="space-y-2.5">
               {resolvedThreats.map(renderThreatCard)}
             </div>
           </div>

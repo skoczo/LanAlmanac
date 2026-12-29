@@ -125,152 +125,159 @@ export const Settings = () => {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="w-full max-w-[1680px] space-y-3">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
         <div>
-          <h1 className="text-2xl font-bold text-text-primary tracking-tight">System Settings</h1>
-          <p className="text-sm text-text-secondary mt-1">
-            Configure global application behavior and users.
+          <h1 className="text-base font-semibold text-text-primary tracking-tight">Settings</h1>
+          <p className="text-xs text-text-secondary">
+            Configure global system settings, users, access control, backups, and OS profiles.
           </p>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 border-b border-border-subtle">
+      {/* Consistent Underline Tabs */}
+      <div className="flex items-center gap-4 border-b border-border-subtle overflow-x-auto">
         <button
           onClick={() => setActiveTab('system')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'system'
-              ? 'border-accent-primary text-accent-primary'
+          className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'system'
+              ? 'border-accent-primary text-text-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
+          }`}
         >
-          <SettingsIcon className="w-4 h-4" /> Global Settings
+          <SettingsIcon className="w-3.5 h-3.5" /> Global Settings
         </button>
         {isAdmin && (
           <button
             onClick={() => setActiveTab('users')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'users'
-                ? 'border-accent-primary text-accent-primary'
+            className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'users'
+                ? 'border-accent-primary text-text-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+            }`}
           >
-            <Users className="w-4 h-4" /> User Management
+            <Users className="w-3.5 h-3.5" /> Users
           </button>
         )}
         {isAdmin && (
           <button
             onClick={() => setActiveTab('access')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'access'
-                ? 'border-accent-primary text-accent-primary'
+            className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'access'
+                ? 'border-accent-primary text-text-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+            }`}
           >
-            <Shield className="w-4 h-4" /> Access Control
+            <Shield className="w-3.5 h-3.5" /> Access Control
           </button>
         )}
         {isAdmin && (
           <button
             onClick={() => setActiveTab('backup')}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'backup'
-                ? 'border-accent-primary text-accent-primary'
+            className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'backup'
+                ? 'border-accent-primary text-text-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
+            }`}
           >
-            <Save className="w-4 h-4" /> Backup & Restore
+            <Save className="w-3.5 h-3.5" /> Backup &amp; Restore
           </button>
         )}
         <button
           onClick={() => setActiveTab('os-profiles')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'os-profiles'
-              ? 'border-accent-primary text-accent-primary'
+          className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            activeTab === 'os-profiles'
+              ? 'border-accent-primary text-text-primary'
               : 'border-transparent text-text-secondary hover:text-text-primary'
-            }`}
+          }`}
         >
-          <Terminal className="w-4 h-4" /> OS Profiles
+          <Terminal className="w-3.5 h-3.5" /> OS Profiles
         </button>
       </div>
 
       {activeTab === 'system' ? (
-        <div className="glass-panel rounded-2xl border border-border-subtle overflow-hidden">
-          <div className="p-6 space-y-6">
-            {settings.length === 0 ? (
-              <div className="text-center py-8 text-text-muted">
-                No settings found.
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {settings.map((setting) => {
-                  const isChanged = setting.value !== editedValues[setting.key]
-                  const isSaving = savingKey === setting.key
+        <div className="bg-bg-surface rounded-lg border border-border-subtle overflow-hidden">
+          {settings.length === 0 ? (
+            <div className="text-center py-8 text-xs text-text-muted">No settings found.</div>
+          ) : (
+            <div className="divide-y divide-border-subtle">
+              {settings.map((setting) => {
+                const isChanged = setting.value !== editedValues[setting.key]
+                const isSaving = savingKey === setting.key
 
-                  return (
-                    <div key={setting.key} className="flex flex-col md:flex-row md:items-center gap-4 p-4 rounded-xl bg-bg-surface border border-border-subtle">
-                      <div className="flex-1">
-                        <label className="block text-sm font-semibold text-text-primary mb-1">
-                          {setting.key}
-                        </label>
-                        {setting.key === 'gnm.listen.interface' ? (
-                          <select
-                            value={editedValues[setting.key] || ''}
-                            onChange={(e) => handleValueChange(setting.key, e.target.value)}
-                            className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
-                          >
-                            <option value="" disabled>Select an interface</option>
-                            {interfaces.map((iface) => (
-                              <option key={iface} value={iface}>
-                                {iface}
-                              </option>
-                            ))}
-                            {editedValues[setting.key] && !interfaces.includes(editedValues[setting.key]) && (
-                              <option value={editedValues[setting.key]}>{editedValues[setting.key]} (Not found)</option>
-                            )}
-                          </select>
-                        ) : (setting.key === 'oidc.enabled' ||
-                          setting.key === 'retention.uptime_rollup.enabled' ||
-                          setting.key === 'backup.schedule.enabled' ||
-                          setting.key === 'vuln.sync.auto.enabled' ||
-                          setting.key === 'vuln.sync.auto.detect') ? (
-                          <select
-                            value={editedValues[setting.key] || 'false'}
-                            onChange={(e) => handleValueChange(setting.key, e.target.value)}
-                            className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
-                          >
-                            <option value="true">True</option>
-                            <option value="false">False</option>
-                          </select>
-                        ) : (
-                          <input
-                            type="text"
-                            value={editedValues[setting.key] || ''}
-                            onChange={(e) => handleValueChange(setting.key, e.target.value)}
-                            placeholder={setting.key === 'oidc.role.claim.path' ? 'e.g. groups or realm_access/roles' : ''}
-                            className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
-                          />
-                        )}
-                      </div>
-
-                      <div className="flex items-end md:self-end h-[60px] pb-1">
-                        <button
-                          onClick={() => handleSave(setting.key)}
-                          disabled={!isChanged || isSaving}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${isChanged
-                              ? 'bg-accent-primary text-bg-base hover:bg-accent-primary/90 glow-primary cursor-pointer'
-                              : 'bg-bg-surface-raised text-text-muted border border-border-subtle cursor-not-allowed'
-                            }`}
+                return (
+                  <div
+                    key={setting.key}
+                    className="px-4 py-2.5 flex flex-col md:flex-row md:items-center gap-3 hover:bg-bg-surface-raised/40 transition-colors"
+                  >
+                    <label className="md:w-72 shrink-0 text-xs font-mono font-medium text-text-primary">
+                      {setting.key}
+                    </label>
+                    <div className="flex-1 min-w-0">
+                      {setting.key === 'gnm.listen.interface' ? (
+                        <select
+                          value={editedValues[setting.key] || ''}
+                          onChange={(e) => handleValueChange(setting.key, e.target.value)}
+                          className="w-full bg-bg-base border border-border-subtle rounded-md px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
                         >
-                          {isSaving ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Save className="w-4 h-4" />
+                          <option value="" disabled>Select an interface</option>
+                          {interfaces.map((iface) => (
+                            <option key={iface} value={iface}>
+                              {iface}
+                            </option>
+                          ))}
+                          {editedValues[setting.key] && !interfaces.includes(editedValues[setting.key]) && (
+                            <option value={editedValues[setting.key]}>{editedValues[setting.key]} (Not found)</option>
                           )}
-                          <span>Save</span>
-                        </button>
-                      </div>
+                        </select>
+                      ) : (setting.key === 'oidc.enabled' ||
+                        setting.key === 'retention.uptime_rollup.enabled' ||
+                        setting.key === 'backup.schedule.enabled' ||
+                        setting.key === 'vuln.sync.auto.enabled' ||
+                        setting.key === 'vuln.sync.auto.detect') ? (
+                        <select
+                          value={editedValues[setting.key] || 'false'}
+                          onChange={(e) => handleValueChange(setting.key, e.target.value)}
+                          className="w-full bg-bg-base border border-border-subtle rounded-md px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                        >
+                          <option value="true">True</option>
+                          <option value="false">False</option>
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={editedValues[setting.key] || ''}
+                          onChange={(e) => handleValueChange(setting.key, e.target.value)}
+                          placeholder={setting.key === 'oidc.role.claim.path' ? 'e.g. groups or realm_access/roles' : ''}
+                          className="w-full bg-bg-base border border-border-subtle rounded-md px-2.5 py-1.5 text-xs font-mono text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                        />
+                      )}
                     </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+
+                    <div className="shrink-0">
+                      <button
+                        onClick={() => void handleSave(setting.key)}
+                        disabled={!isChanged || isSaving}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                          isChanged
+                            ? 'bg-accent-primary text-white hover:bg-blue-600 cursor-pointer'
+                            : 'bg-bg-surface-raised text-text-muted border border-border-subtle cursor-not-allowed'
+                        }`}
+                      >
+                        {isSaving ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Save className="w-3.5 h-3.5" />
+                        )}
+                        <span>Save</span>
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       ) : activeTab === 'users' ? (
         <UsersTab />

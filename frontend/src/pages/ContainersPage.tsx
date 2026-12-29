@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import {
-  Box,
   CheckCircle2,
   FileText,
   KeyRound,
@@ -10,7 +9,6 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -316,17 +314,30 @@ export const ContainersPage: React.FC = () => {
   const blockedSources = sources.filter((s) => s.tlsStatus === 'UNTRUSTED_CERT').length
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-text-primary flex items-center gap-2.5">
-            <Box className="w-6 h-6 text-accent-primary" />
+    <div className="space-y-3 w-full max-w-[1680px]">
+      {/* Compact Header + Inline Stat Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-base font-semibold text-text-primary tracking-tight">
             Container Image Updates
           </h1>
-          <p className="text-sm text-text-secondary mt-1">
-            Track Portainer (and future Kubernetes) image updates with upstream release notes and
-            fail-closed TLS verification.
-          </p>
+          <div className="flex items-center gap-2 text-xs font-mono">
+            <span className="px-2 py-0.5 rounded bg-bg-surface border border-border-subtle text-text-primary">
+              {workloads.length} tracked
+            </span>
+            <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400">
+              {totalUpdates} updates
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded border ${
+                blockedSources > 0
+                  ? 'bg-red-500/10 border-red-500/20 text-red-400'
+                  : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+              }`}
+            >
+              {blockedSources} blocked TLS
+            </span>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && (
@@ -334,160 +345,128 @@ export const ContainersPage: React.FC = () => {
               <button
                 onClick={() => void runAutoDetect()}
                 disabled={discovering}
-                className="px-3.5 py-2 rounded-lg bg-bg-surface border border-border-subtle text-xs font-semibold text-text-primary hover:bg-bg-surface-raised inline-flex items-center gap-2 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs font-medium text-text-primary hover:bg-bg-surface-raised inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Radar className={`w-4 h-4 text-accent-primary ${discovering ? 'animate-spin' : ''}`} />
-                {discovering ? 'Detecting...' : 'Auto-Detect Portainer'}
+                <Radar className={`w-3.5 h-3.5 text-text-secondary ${discovering ? 'animate-spin' : ''}`} />
+                {discovering ? 'Detecting...' : 'Auto-Detect'}
               </button>
               <button
                 onClick={() => {
                   setWizardCandidate(null)
                   setWizardOpen(true)
                 }}
-                className="px-3.5 py-2 rounded-lg bg-accent-primary text-white text-xs font-semibold hover:opacity-90 inline-flex items-center gap-2 cursor-pointer"
+                className="px-3 py-1.5 rounded-md bg-accent-primary hover:bg-blue-600 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               >
-                <Sparkles className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
                 Setup Wizard
               </button>
             </>
           )}
           <button
             onClick={() => void loadAll()}
-            className="px-3.5 py-2 rounded-lg bg-bg-surface border border-border-subtle text-xs font-semibold text-text-primary hover:bg-bg-surface-raised inline-flex items-center gap-2 cursor-pointer"
+            className="px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs font-medium text-text-primary hover:bg-bg-surface-raised inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
           </button>
         </div>
       </div>
 
-      {/* Auto-Detected Portainer Nodes Banner */}
+      {/* Slim Auto-Detected Portainer Callout */}
       {isAdmin && discoveredNodes.some((n) => !n.alreadyConfigured) && (
-        <div className="p-4 rounded-xl bg-accent-primary/10 border border-accent-primary/30 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-semibold text-accent-primary flex items-center gap-2">
-              <Radar className="w-4 h-4" />
-              Auto-Detected Portainer Node(s) on Your Network
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {discoveredNodes
-              .filter((n) => !n.alreadyConfigured)
-              .map((node) => (
-                <div
-                  key={`${node.ipAddress}:${node.port}`}
-                  className="p-3 rounded-lg bg-bg-surface border border-border-subtle flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-text-primary truncate">
-                      {node.deviceName}
-                      {node.portainerVersion && (
-                        <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono">
-                          v{node.portainerVersion}
-                        </span>
-                      )}
-                    </div>
-                    <div className="font-mono text-[11px] text-text-secondary truncate">
-                      {node.suggestedUrl}
-                      {node.tlsStatus === 'UNTRUSTED_CERT' && (
-                        <span className="ml-2 text-amber-400">(self-signed cert)</span>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setWizardCandidate(node)
-                      setWizardOpen(true)
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-accent-primary text-white text-xs font-semibold hover:opacity-90 shrink-0 cursor-pointer"
-                  >
-                    Configure
-                  </button>
+        <div className="divide-y divide-border-subtle rounded-lg bg-bg-surface border border-border-subtle overflow-hidden">
+          {discoveredNodes
+            .filter((n) => !n.alreadyConfigured)
+            .map((node) => (
+              <div
+                key={`${node.ipAddress}:${node.port}`}
+                className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 font-medium text-[11px]">
+                    Detected Portainer
+                  </span>
+                  <span className="font-medium text-text-primary">{node.deviceName}</span>
+                  {node.portainerVersion && (
+                    <span className="text-[11px] font-mono text-emerald-400">
+                      v{node.portainerVersion}
+                    </span>
+                  )}
+                  <span className="font-mono text-text-secondary">{node.suggestedUrl}</span>
+                  {node.tlsStatus === 'UNTRUSTED_CERT' && (
+                    <span className="text-amber-400 text-[11px]">(self-signed cert)</span>
+                  )}
                 </div>
-              ))}
-          </div>
+                <button
+                  onClick={() => {
+                    setWizardCandidate(node)
+                    setWizardOpen(true)
+                  }}
+                  className="px-2.5 py-1 rounded bg-bg-surface-raised hover:bg-zinc-800 border border-border-subtle text-text-primary text-xs font-medium shrink-0 cursor-pointer transition-colors"
+                >
+                  Configure
+                </button>
+              </div>
+            ))}
         </div>
       )}
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-xl bg-bg-surface border border-border-subtle">
-          <div className="text-xs text-text-secondary">Tracked Containers</div>
-          <div className="text-2xl font-bold text-text-primary mt-1">{workloads.length}</div>
-        </div>
-        <div className="p-4 rounded-xl bg-bg-surface border border-border-subtle">
-          <div className="text-xs text-text-secondary">Updates Available</div>
-          <div className="text-2xl font-bold text-amber-400 mt-1">{totalUpdates}</div>
-        </div>
-        <div className="p-4 rounded-xl bg-bg-surface border border-border-subtle">
-          <div className="text-xs text-text-secondary">Blocked (Untrusted TLS)</div>
-          <div
-            className={`text-2xl font-bold mt-1 ${
-              blockedSources > 0 ? 'text-red-400' : 'text-emerald-400'
-            }`}
-          >
-            {blockedSources}
-          </div>
-        </div>
-      </div>
-
       {statusBanner && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           {statusBanner}
         </div>
       )}
       {errorBanner && (
-        <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-400 flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 shrink-0" />
+        <div className="px-3.5 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 flex items-center gap-2">
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
           {errorBanner}
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-border-subtle">
-        <button
-          onClick={() => setActiveTab('updates')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'updates'
-              ? 'border-accent-primary text-accent-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          Workloads & Updates ({totalUpdates})
-        </button>
-        <button
-          onClick={() => setActiveTab('sources')}
-          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'sources'
-              ? 'border-accent-primary text-accent-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          Sources ({sources.length})
-        </button>
-        {isAdmin && (
+      {/* Navigation Tabs + Inline Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
+        <div className="flex items-center gap-4">
           <button
-            onClick={() => setActiveTab('security')}
-            className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'security'
-                ? 'border-accent-primary text-accent-primary'
+            onClick={() => setActiveTab('updates')}
+            className={`pb-2 -mb-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'updates'
+                ? 'border-accent-primary text-text-primary'
                 : 'border-transparent text-text-secondary hover:text-text-primary'
             }`}
           >
-            Registries & Trusted Certs ({trustedCerts.length})
+            Workloads &amp; Updates <span className="font-mono text-text-muted ml-1">{totalUpdates}</span>
           </button>
-        )}
-      </div>
+          <button
+            onClick={() => setActiveTab('sources')}
+            className={`pb-2 -mb-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'sources'
+                ? 'border-accent-primary text-text-primary'
+                : 'border-transparent text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            Sources <span className="font-mono text-text-muted ml-1">{sources.length}</span>
+          </button>
+          {isAdmin && (
+            <button
+              onClick={() => setActiveTab('security')}
+              className={`pb-2 -mb-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+                activeTab === 'security'
+                  ? 'border-accent-primary text-text-primary'
+                  : 'border-transparent text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Registries &amp; Certs <span className="font-mono text-text-muted ml-1">{trustedCerts.length}</span>
+            </button>
+          )}
+        </div>
 
-      {/* TAB 1: WORKLOADS & UPDATES */}
-      {activeTab === 'updates' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
+        {activeTab === 'updates' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
               value={selectedSourceId}
               onChange={(e) => setSelectedSourceId(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-text-primary"
+              className="px-2.5 py-1 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary cursor-pointer"
             >
               <option value="">All Sources</option>
               {sources.map((s) => (
@@ -500,7 +479,7 @@ export const ContainersPage: React.FC = () => {
             <select
               value={updateTypeFilter}
               onChange={(e) => setUpdateTypeFilter(e.target.value as ContainerUpdateType | '')}
-              className="px-3 py-1.5 rounded-lg bg-bg-surface border border-border-subtle text-xs text-text-primary"
+              className="px-2.5 py-1 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary cursor-pointer"
             >
               <option value="">All Update Types</option>
               <option value="MAJOR">MAJOR</option>
@@ -509,103 +488,107 @@ export const ContainersPage: React.FC = () => {
               <option value="DIGEST">DIGEST</option>
             </select>
 
-            <label className="inline-flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer ml-1">
               <input
                 type="checkbox"
                 checked={updatesOnly}
                 onChange={(e) => setUpdatesOnly(e.target.checked)}
+                className="accent-accent-primary"
               />
-              <span>Updates available only</span>
+              <span>Updates only</span>
             </label>
           </div>
+        )}
+      </div>
 
-          <div className="rounded-xl bg-bg-surface border border-border-subtle overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-bg-base/60 text-text-secondary border-b border-border-subtle">
+      {/* TAB 1: WORKLOADS & UPDATES */}
+      {activeTab === 'updates' && (
+        <div className="rounded-lg bg-bg-surface border border-border-subtle overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-[#0c0c0e] text-[11px] uppercase tracking-wider text-text-muted border-b border-border-subtle">
+              <tr>
+                <th className="px-4 py-2 font-medium">Container</th>
+                <th className="px-4 py-2 font-medium">Source / Host</th>
+                <th className="px-4 py-2 font-medium">Image</th>
+                <th className="px-4 py-2 font-medium">Available Update</th>
+                <th className="px-4 py-2 font-medium">Policy</th>
+                <th className="px-4 py-2 font-medium text-right">Release Notes</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle/70">
+              {workloads.length === 0 ? (
                 <tr>
-                  <th className="px-4 py-3 font-medium">Container</th>
-                  <th className="px-4 py-3 font-medium">Source / Host</th>
-                  <th className="px-4 py-3 font-medium">Image</th>
-                  <th className="px-4 py-3 font-medium">Available Update</th>
-                  <th className="px-4 py-3 font-medium">Policy</th>
-                  <th className="px-4 py-3 font-medium text-right">Release Notes</th>
+                  <td colSpan={6} className="px-4 py-8 text-center text-text-secondary">
+                    No containers found. Add a Portainer source in the Sources tab and run a scan.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {workloads.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-text-secondary">
-                      No containers found. Add a Portainer source in the Sources tab and run a scan.
+              ) : (
+                workloads.map((w) => (
+                  <tr key={w.id} className="hover:bg-bg-surface-raised/60 transition-colors">
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      <div className="font-medium text-text-primary">{w.name}</div>
+                      {w.namespace && (
+                        <div className="text-[11px] text-text-muted">{w.namespace}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-text-secondary whitespace-nowrap">
+                      <span className="text-text-primary">{w.sourceName || '—'}</span>
+                      <span className="text-text-muted ml-1.5 font-mono text-[11px]">
+                        {w.environmentName}
+                        {w.physicalDeviceName ? ` · ${w.physicalDeviceName}` : ''}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 font-mono text-text-secondary whitespace-nowrap">
+                      {w.imageRepository}:{w.imageTag}
+                    </td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {w.availableUpdate ? (
+                        <div className="inline-flex items-center gap-2">
+                          <span className="font-mono text-text-primary font-medium">
+                            {w.availableUpdate.targetTag}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/20 text-amber-400 text-[10px] font-semibold">
+                            {w.availableUpdate.updateType}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-emerald-400">Up to date</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {isOperator ? (
+                        <select
+                          value={w.pinPolicy}
+                          onChange={(e) =>
+                            void handlePolicyChange(w.id, e.target.value as ContainerPinPolicy)
+                          }
+                          className="px-2 py-1 rounded bg-bg-base border border-border-subtle text-xs text-text-primary cursor-pointer"
+                        >
+                          <option value="ALL_STABLE">All Stable</option>
+                          <option value="MINOR_AND_PATCH">Minor &amp; Patch</option>
+                          <option value="PATCH_ONLY">Patch Only</option>
+                          <option value="IGNORED">Ignored</option>
+                        </select>
+                      ) : (
+                        <span className="text-text-secondary">{w.pinPolicy}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {w.availableUpdate && (
+                        <button
+                          onClick={() => setSelectedWorkload(w)}
+                          className="px-2.5 py-1 rounded bg-bg-surface-raised hover:bg-zinc-800 border border-border-subtle text-text-primary inline-flex items-center gap-1.5 font-medium cursor-pointer transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-text-secondary" />
+                          What Changed
+                        </button>
+                      )}
                     </td>
                   </tr>
-                ) : (
-                  workloads.map((w) => (
-                    <tr key={w.id} className="hover:bg-bg-surface-raised/50">
-                      <td className="px-4 py-3">
-                        <div className="font-semibold text-text-primary">{w.name}</div>
-                        {w.namespace && (
-                          <div className="text-[11px] text-text-secondary">{w.namespace}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-text-secondary">
-                        <div>{w.sourceName || '—'}</div>
-                        <div className="text-[11px]">
-                          {w.environmentName}
-                          {w.physicalDeviceName ? ` · ${w.physicalDeviceName}` : ''}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-text-secondary">
-                        {w.imageRepository}:{w.imageTag}
-                      </td>
-                      <td className="px-4 py-3">
-                        {w.availableUpdate ? (
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-text-primary font-semibold">
-                              {w.availableUpdate.targetTag}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-semibold">
-                              {w.availableUpdate.updateType}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-emerald-400">Up to date</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {isOperator ? (
-                          <select
-                            value={w.pinPolicy}
-                            onChange={(e) =>
-                              void handlePolicyChange(w.id, e.target.value as ContainerPinPolicy)
-                            }
-                            className="px-2 py-1 rounded bg-bg-base border border-border-subtle text-xs text-text-primary"
-                          >
-                            <option value="ALL_STABLE">All Stable</option>
-                            <option value="MINOR_AND_PATCH">Minor &amp; Patch</option>
-                            <option value="PATCH_ONLY">Patch Only</option>
-                            <option value="IGNORED">Ignored</option>
-                          </select>
-                        ) : (
-                          <span className="text-text-secondary">{w.pinPolicy}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {w.availableUpdate && (
-                          <button
-                            onClick={() => setSelectedWorkload(w)}
-                            className="px-2.5 py-1.5 rounded-lg bg-accent-primary/15 text-accent-primary hover:bg-accent-primary/25 inline-flex items-center gap-1.5 font-medium cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            What Changed
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       )}
 

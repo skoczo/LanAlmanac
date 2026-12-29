@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CheckCircle2, Sparkles, ArrowRight } from 'lucide-react'
+import { CheckCircle2, ArrowRight } from 'lucide-react'
 import { useAuth } from '../lib/auth/auth-context'
 import { SetupStatusSchema, parseApiResponse } from '../lib/api/schemas'
 
@@ -47,35 +47,30 @@ export const FirstRunSetupBanner: React.FC = () => {
   }
 
   return (
-    <div className="mb-6 p-4 rounded-2xl bg-accent-primary/10 border border-accent-primary/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div className="flex items-start gap-3">
-        <Sparkles className="w-5 h-5 text-accent-primary mt-0.5 flex-shrink-0" />
-        <div>
-          <h3 className="text-sm font-semibold text-text-primary">
-            Complete First-Run Home-Lab Setup
-          </h3>
-          <p className="text-xs text-text-secondary mt-0.5">
-            Verify your LAN subnet, network interface, retention policy, Access Control grants, and Credential Vault in Settings.
-          </p>
-        </div>
+    <div className="bg-bg-surface border-b border-border-subtle px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-1.5 h-1.5 rounded-full bg-accent-primary shrink-0" />
+        <span className="font-medium text-text-primary shrink-0">First-run setup incomplete:</span>
+        <span className="text-text-secondary truncate">
+          Verify your LAN subnet, network interface, retention policy, Access Control grants, and Credential Vault in Settings.
+        </span>
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <Link
           to="/settings"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-surface border border-border-subtle text-xs font-semibold text-text-primary hover:border-accent-primary"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary hover:border-text-muted transition-colors"
         >
-          Open Settings <ArrowRight className="w-3.5 h-3.5" />
+          Open Settings <ArrowRight className="w-3 h-3" />
         </Link>
         <button
           type="button"
           disabled={completing}
           onClick={() => void handleMarkComplete()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-primary text-bg-base text-xs font-semibold hover:bg-accent-primary/90 disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent-primary text-white text-xs font-medium hover:bg-accent-primary/90 disabled:opacity-50 cursor-pointer transition-colors"
         >
-          <CheckCircle2 className="w-3.5 h-3.5" /> Mark Setup Done
+          <CheckCircle2 className="w-3 h-3" /> Mark Done
         </button>
       </div>
     </div>
   )
 }
-
