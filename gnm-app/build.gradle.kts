@@ -66,7 +66,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers:1.20.1")
     testImplementation("org.testcontainers:junit-jupiter:1.20.1")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
-    testImplementation("net.jqwik:jqwik:1.9.1")
+    testImplementation("net.jqwik:jqwik:1.10.2")
 }
 
 java {
