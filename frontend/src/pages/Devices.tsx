@@ -245,13 +245,13 @@ export const Devices: React.FC = () => {
           </div>
 
           {/* Search */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-56 sm:w-64 bg-bg-surface border border-border-subtle rounded-md py-1.5 pl-8 pr-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary transition-colors"
+              className="w-full sm:w-64 bg-bg-surface border border-border-subtle rounded-md py-1.5 pl-8 pr-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary transition-colors"
               placeholder="Filter name, IP, hostname, MAC..."
             />
           </div>

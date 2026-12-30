@@ -70,7 +70,12 @@ export const DeviceContainersTab: React.FC<DeviceContainersTabProps> = ({ device
           the Containers page.
         </div>
       ) : (
-        <div className="rounded-xl bg-bg-surface border border-border-subtle overflow-hidden">
+        <div
+          className="rounded-xl bg-bg-surface border border-border-subtle overflow-x-auto"
+          role="region"
+          aria-label="Device containers"
+          tabIndex={0}
+        >
           <table className="w-full text-left text-xs">
             <thead className="bg-bg-base/60 text-text-secondary border-b border-border-subtle">
               <tr>

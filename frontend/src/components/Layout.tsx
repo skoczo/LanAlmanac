@@ -14,11 +14,15 @@ import {
   ShieldAlert,
   Box,
   Settings,
-  FileClock
+  FileClock,
+  Menu,
+  Download
 } from 'lucide-react'
 import { VaultUnsealModal } from './VaultUnsealModal'
 import { FirstRunSetupBanner } from './FirstRunSetupBanner'
 import { ErrorBoundary } from './ErrorBoundary'
+import { MobileNavDrawer, type NavGroup } from './MobileNavDrawer'
+import { usePwaInstall } from '../lib/pwa'
 
 interface ToastMessage {
   id: string
@@ -30,9 +34,11 @@ interface ToastMessage {
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, logout, apiClient } = useAuth()
   const [isCollapsed, setIsCollapsed] = useState(false)
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [notificationHistory, setNotificationHistory] = useState<ToastMessage[]>([])
   const [showNotifications, setShowNotifications] = useState(false)
+  const { canInstall, promptInstall } = usePwaInstall()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -145,7 +151,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   const isAdmin = Boolean(user?.roles?.includes('gnm-admin'))
 
-  const navGroups = [
+  const navGroups: NavGroup[] = [
     {
       label: 'Monitor',
       items: [
@@ -173,10 +179,127 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   ]
 
   return (
-    <div className="h-screen bg-bg-base text-text-primary flex overflow-hidden">
-      {/* Compact Sidebar */}
+    <div className="h-dvh bg-bg-base text-text-primary flex flex-col md:flex-row overflow-hidden">
+      {/* Mobile Top Header */}
+      <header className="md:hidden shrink-0 bg-[#0c0c0e] border-b border-border-subtle pt-[env(safe-area-inset-top)] z-30 relative">
+        <div className="h-13 px-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={isMobileNavOpen}
+              aria-controls="mobile-nav-drawer"
+              className="w-11 h-11 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-bg-surface-raised transition-colors cursor-pointer shrink-0"
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+            </button>
+            <Link to="/" className="flex items-center gap-2 min-w-0">
+              <div className="flex-shrink-0 w-6 h-6 rounded bg-accent-primary flex items-center justify-center">
+                <Network className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+              </div>
+              <span className="font-semibold text-sm tracking-tight text-text-primary truncate">
+                LanAlmanac
+              </span>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => void promptInstall()}
+                title="Install App"
+                aria-label="Install App"
+                className="w-11 h-11 rounded-md flex items-center justify-center text-accent-primary hover:bg-accent-primary/15 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowNotifications(!showNotifications)}
+              title="Notifications"
+              aria-label="Notifications"
+              aria-expanded={showNotifications}
+              className="w-11 h-11 rounded-md flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-bg-surface-raised transition-colors relative cursor-pointer"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              {notificationHistory.length > 0 && (
+                <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-accent-warning" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Notifications Popover */}
+        {showNotifications && (
+          <div className="md:hidden absolute top-full right-2.5 mt-1.5 w-[min(20rem,calc(100vw-1.25rem))] bg-bg-surface border border-border-subtle rounded-lg shadow-2xl z-50 overflow-hidden flex flex-col max-h-[380px]">
+            <div className="px-3 py-2 border-b border-border-subtle flex justify-between items-center bg-bg-surface-raised">
+              <h3 className="text-xs font-semibold text-text-primary">Notifications</h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNotificationHistory([])}
+                  className="text-[11px] text-text-secondary hover:text-accent-danger transition-colors cursor-pointer"
+                >
+                  Clear all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowNotifications(false)}
+                  aria-label="Close notifications"
+                  className="text-text-secondary hover:text-text-primary cursor-pointer p-1"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto flex-1 divide-y divide-border-subtle">
+              {notificationHistory.length === 0 ? (
+                <p className="text-xs text-text-muted text-center py-6">No notifications</p>
+              ) : (
+                notificationHistory.map((notif) => (
+                  <div key={notif.id} className="px-3 py-2.5 hover:bg-bg-surface-raised/50 transition-colors">
+                    <div className="flex gap-2.5 items-start">
+                      <div
+                        className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${
+                          notif.type === 'ALARM'
+                            ? 'bg-accent-danger'
+                            : notif.type === 'NEW_DEVICE'
+                            ? 'bg-accent-primary'
+                            : 'bg-accent-info'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-medium text-text-primary">{notif.title}</h4>
+                        <p className="text-xs text-text-secondary mt-0.5 break-words">{notif.text}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* Mobile Swipeable Navigation Drawer */}
+      <MobileNavDrawer
+        id="mobile-nav-drawer"
+        isOpen={isMobileNavOpen}
+        onClose={() => setIsMobileNavOpen(false)}
+        navGroups={navGroups}
+        user={user}
+        isAdmin={isAdmin}
+        canInstall={canInstall}
+        onInstall={() => void promptInstall()}
+        onLogout={handleLogout}
+      />
+
+      {/* Desktop Compact Sidebar */}
       <aside
-        className={`bg-[#0c0c0e] border-r border-border-subtle flex flex-col shrink-0 transition-all duration-200 z-20 ${
+        className={`hidden md:flex bg-[#0c0c0e] border-r border-border-subtle flex-col shrink-0 transition-all duration-200 z-20 ${
           isCollapsed ? 'w-14' : 'w-56'
         }`}
       >
@@ -248,14 +371,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <button
               onClick={() => setShowNotifications(!showNotifications)}
               title="Notifications"
+              aria-label="Notifications"
               className="p-1 rounded hover:bg-bg-surface-raised text-text-secondary hover:text-text-primary transition-colors relative cursor-pointer"
             >
-              <Bell className="w-3.5 h-3.5" />
+              <Bell className="w-3.5 h-3.5" aria-hidden="true" />
               {notificationHistory.length > 0 && (
                 <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-accent-warning" />
               )}
             </button>
           </div>
+
+          {canInstall && (
+            <button
+              type="button"
+              onClick={() => void promptInstall()}
+              title="Install LanAlmanac App"
+              className={`w-full flex items-center gap-2 rounded-md bg-accent-primary/15 border border-accent-primary/30 text-accent-primary hover:bg-accent-primary/25 transition-colors cursor-pointer text-xs font-medium ${
+                isCollapsed ? 'justify-center p-1.5' : 'px-2 py-1.5'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {!isCollapsed && <span className="truncate">Install App</span>}
+            </button>
+          )}
 
           {/* Notifications Popover */}
           {showNotifications && (
@@ -328,9 +466,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </aside>
 
       {/* Main Content Area — Full-width fluid workspace */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         <FirstRunSetupBanner />
-        <main className="flex-1 overflow-y-auto px-5 py-4 relative">
+        <main className="flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] relative">
           <ErrorBoundary>
             {children}
           </ErrorBoundary>
@@ -338,7 +476,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </div>
 
       {/* Floating Toast Notification Container */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}

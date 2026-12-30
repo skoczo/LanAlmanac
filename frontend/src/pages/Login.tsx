@@ -52,7 +52,7 @@ export const Login: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-bg-base flex items-center justify-center p-6">
+    <div className="min-h-dvh bg-bg-base flex items-center justify-center p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm bg-bg-surface border border-border-subtle rounded-lg p-6">
         <div className="flex items-center gap-2.5 mb-5">
           <div className="w-8 h-8 rounded-md bg-accent-primary flex items-center justify-center text-white">

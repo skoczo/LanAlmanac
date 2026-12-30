@@ -96,7 +96,7 @@ export const AuditLog: React.FC = () => {
             setActorFilter(e.target.value)
           }}
           placeholder="Filter by actor..."
-          className="px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
+          className="w-full sm:w-auto px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
         />
         <input
           value={actionFilter}
@@ -105,7 +105,7 @@ export const AuditLog: React.FC = () => {
             setActionFilter(e.target.value)
           }}
           placeholder="Filter by action (e.g. CREDENTIAL_REVEAL)..."
-          className="px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary min-w-[240px]"
+          className="w-full sm:w-auto sm:min-w-[240px] px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
         />
         <select
           value={outcomeFilter}

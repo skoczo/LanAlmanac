@@ -7,7 +7,12 @@ interface DeviceIdentitiesTabProps {
 
 export const DeviceIdentitiesTab: React.FC<DeviceIdentitiesTabProps> = ({ identities }) => {
   return (
-    <div className="bg-bg-surface border border-border-subtle rounded-2xl overflow-hidden shadow-lg">
+    <div
+      className="bg-bg-surface border border-border-subtle rounded-2xl overflow-x-auto shadow-lg"
+      role="region"
+      aria-label="Device network identities"
+      tabIndex={0}
+    >
       <table className="w-full text-left border-collapse">
         <thead>
           <tr className="border-b border-border-subtle bg-bg-surface-raised/40 text-[10px] uppercase tracking-wider font-semibold text-text-secondary">
