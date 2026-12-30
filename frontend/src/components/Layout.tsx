@@ -65,7 +65,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             }
 
             let title = 'Status Update'
-            let text = `${data.displayName} (${data.ipAddress}) is now ${data.status}`
+            const ipSuffix = data.ipAddress ? ` (${data.ipAddress})` : ''
+            let text = `${data.displayName}${ipSuffix} is now ${data.status}`
 
             if (isAlarm) {
               title = 'Security Alert'

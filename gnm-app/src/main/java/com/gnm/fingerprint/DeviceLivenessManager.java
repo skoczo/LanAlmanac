@@ -258,10 +258,11 @@ public class DeviceLivenessManager {
                         .toList();
 
         // If the device has no current active identities on the network, it cannot be considered
-        // online.
+        // online. Re-verify inside the write transaction against stale snapshots so a concurrent
+        // sighting that just activated an identity cannot be overwritten back to OFFLINE.
         if (currentIps.isEmpty()) {
             if (device.status != DeviceStatus.OFFLINE) {
-                self.markOffline(device.id, null);
+                self.markOfflineIfNoActiveIdentities(device.id, now);
             }
             return;
         }
@@ -550,25 +551,58 @@ public class DeviceLivenessManager {
     }
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public void markOfflineIfNoActiveIdentities(java.util.UUID deviceId, Instant evaluatedAt) {
+        PhysicalDevice device = PhysicalDevice.findById(deviceId);
+        if (device == null || device.status == DeviceStatus.OFFLINE) {
+            return;
+        }
+        // Re-check live DB state: a concurrent sighting may have activated an identity or updated
+        // lastSeen after evaluatePresence() loaded its snapshot.
+        long activeIdentities =
+                com.gnm.model.NetworkIdentity.count(
+                        "physicalDevice.id = ?1 and current = true and ipAddress is not null and ipAddress <> ''",
+                        deviceId);
+        if (activeIdentities > 0) {
+            return;
+        }
+        if (evaluatedAt != null
+                && device.lastSeen != null
+                && device.lastSeen.isAfter(evaluatedAt)) {
+            return;
+        }
+        com.gnm.model.NetworkIdentity latestId =
+                com.gnm.model.NetworkIdentity.find(
+                                "physicalDevice.id = ?1 and ipAddress is not null order by lastSeen desc",
+                                deviceId)
+                        .firstResult();
+        String fallbackIp = latestId != null ? latestId.ipAddress : null;
+        markOfflineInternal(device, fallbackIp);
+    }
+
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
     public void markOffline(java.util.UUID deviceId, String currentIp) {
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device != null && device.status != DeviceStatus.OFFLINE) {
-            device.status = DeviceStatus.OFFLINE;
-            device.consecutiveMissedProbes = Math.max(device.consecutiveMissedProbes, 1);
-            device.persist();
-            if (eventBroadcaster != null) {
-                eventBroadcaster.fireAsync(
-                        new FingerprintEngine.DeviceEvent(
-                                "STATUS_CHANGE",
-                                device.id.toString(),
-                                device.displayName,
-                                "OFFLINE",
-                                currentIp));
-            }
-            LOG.infof(
-                    "SmartPresence: Marked device %s as OFFLINE (no active network identities).",
-                    device.displayName);
+            markOfflineInternal(device, currentIp);
         }
+    }
+
+    private void markOfflineInternal(PhysicalDevice device, String currentIp) {
+        device.status = DeviceStatus.OFFLINE;
+        device.consecutiveMissedProbes = Math.max(device.consecutiveMissedProbes, 1);
+        device.persist();
+        if (eventBroadcaster != null) {
+            eventBroadcaster.fireAsync(
+                    new FingerprintEngine.DeviceEvent(
+                            "STATUS_CHANGE",
+                            device.id.toString(),
+                            device.displayName,
+                            "OFFLINE",
+                            currentIp));
+        }
+        LOG.infof(
+                "SmartPresence: Marked device %s (%s) as OFFLINE (no active network identities).",
+                device.displayName, currentIp != null ? currentIp : "no-ip");
     }
 
     public DeviceLivenessManager(

@@ -1,14 +1,21 @@
 package com.gnm.resource;
 
 import com.gnm.audit.AuditService;
+import com.gnm.discovery.IcmpSweeper;
+import com.gnm.discovery.NetworkSightingQueue;
 import com.gnm.dto.ThreatEventDto;
+import com.gnm.fingerprint.MacVendorLookup;
 import com.gnm.model.FingerprintVector;
 import com.gnm.model.NetworkIdentity;
 import com.gnm.model.NetworkService;
+import com.gnm.model.NetworkSighting;
 import com.gnm.model.PhysicalDevice;
 import com.gnm.model.ThreatEvent;
 import com.gnm.model.enums.DeviceStatus;
 import com.gnm.model.enums.DeviceType;
+import com.gnm.service.SubnetFilter;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
+import io.quarkus.panache.common.Page;
 import io.vertx.core.http.HttpServerRequest;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
@@ -16,6 +23,7 @@ import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,38 +38,173 @@ public class ThreatResource {
     private static final String QUERY_MAC_ADDRESS = "macAddress = ?1";
     private static final String MARKER_FROM = "from ";
     private static final String UNKNOWN_HOST = "Unknown";
+    private static final int MAX_PAGE_SIZE = 500;
 
     @Inject AuditService auditService;
     @Inject com.gnm.auth.AccessPolicy accessPolicy;
     @Inject io.quarkus.security.identity.SecurityIdentity securityIdentity;
+    @Inject IcmpSweeper icmpSweeper;
+    @Inject NetworkSightingQueue sightingQueue;
+    @Inject SubnetFilter subnetFilter;
+
+    public record ThreatCountsDto(long unresolved, long resolved, long total) {}
+
+    public record ThreatProbeResultDto(
+            boolean reachable,
+            boolean queued,
+            String ipAddress,
+            Instant probedAt,
+            String message) {}
 
     @GET
     @Transactional(Transactional.TxType.SUPPORTS)
-    public List<ThreatEventDto> getThreats() {
+    public Response getThreats(
+            @QueryParam("resolved") Boolean resolved,
+            @QueryParam("page") Integer page,
+            @QueryParam("size") Integer size) {
         var visible =
                 accessPolicy.visibleDeviceIds(
                         securityIdentity, com.gnm.auth.Permissions.DEVICE_VIEW);
-        List<ThreatEvent> threats;
+
+        PanacheQuery<ThreatEvent> query;
         if (visible.isEmpty()) {
-            threats = ThreatEvent.list("ORDER BY resolved ASC, detectedAt DESC");
+            if (resolved != null) {
+                query = ThreatEvent.find("resolved = ?1 ORDER BY detectedAt DESC", resolved);
+            } else {
+                query = ThreatEvent.find("ORDER BY resolved ASC, detectedAt DESC");
+            }
         } else {
             java.util.Set<UUID> allowed = visible.get();
             if (allowed.isEmpty()) {
-                return List.of();
+                return Response.ok(List.of()).header("X-Total-Count", 0).build();
             }
-            threats =
-                    ThreatEvent.list(
-                            "physicalDeviceId in ?1 ORDER BY resolved ASC, detectedAt DESC",
-                            allowed);
+            if (resolved != null) {
+                query =
+                        ThreatEvent.find(
+                                "physicalDeviceId in ?1 and resolved = ?2 ORDER BY detectedAt DESC",
+                                allowed,
+                                resolved);
+            } else {
+                query =
+                        ThreatEvent.find(
+                                "physicalDeviceId in ?1 ORDER BY resolved ASC, detectedAt DESC",
+                                allowed);
+            }
         }
-        threats.sort(
-                (t1, t2) -> {
-                    int resComp = Boolean.compare(t1.resolved, t2.resolved);
-                    if (resComp != 0) return resComp;
-                    if (t1.detectedAt == null || t2.detectedAt == null) return 0;
-                    return t2.detectedAt.compareTo(t1.detectedAt);
-                });
-        return threats.stream().map(ThreatEventDto::fromEntity).toList();
+
+        long total = query.count();
+        List<ThreatEvent> threats;
+        if (page != null || size != null) {
+            int safePage = page != null ? Math.max(0, page) : 0;
+            int safeSize = size != null ? Math.clamp(size, 1, MAX_PAGE_SIZE) : 50;
+            threats = query.page(Page.of(safePage, safeSize)).list();
+            return Response.ok(threats.stream().map(ThreatEventDto::fromEntity).toList())
+                    .header("X-Total-Count", total)
+                    .header("X-Page", safePage)
+                    .header("X-Page-Size", safeSize)
+                    .build();
+        }
+
+        // Unpaginated fallback (kept for backward compatibility, capped at MAX_PAGE_SIZE when
+        // resolved=true or unfiltered with large histories to prevent multi-MB responses).
+        if (total > MAX_PAGE_SIZE) {
+            threats = query.page(Page.of(0, MAX_PAGE_SIZE)).list();
+        } else {
+            threats = query.list();
+        }
+        return Response.ok(threats.stream().map(ThreatEventDto::fromEntity).toList())
+                .header("X-Total-Count", total)
+                .build();
+    }
+
+    @GET
+    @Path("/counts")
+    @Transactional(Transactional.TxType.SUPPORTS)
+    public ThreatCountsDto getThreatCounts() {
+        var visible =
+                accessPolicy.visibleDeviceIds(
+                        securityIdentity, com.gnm.auth.Permissions.DEVICE_VIEW);
+        long unresolved;
+        long resolved;
+        if (visible.isEmpty()) {
+            unresolved = ThreatEvent.count("resolved = false");
+            resolved = ThreatEvent.count("resolved = true");
+        } else {
+            java.util.Set<UUID> allowed = visible.get();
+            if (allowed.isEmpty()) {
+                return new ThreatCountsDto(0, 0, 0);
+            }
+            unresolved = ThreatEvent.count("physicalDeviceId in ?1 and resolved = false", allowed);
+            resolved = ThreatEvent.count("physicalDeviceId in ?1 and resolved = true", allowed);
+        }
+        return new ThreatCountsDto(unresolved, resolved, unresolved + resolved);
+    }
+
+    @POST
+    @Path("/{id}/probe")
+    @RolesAllowed({"gnm-admin", "gnm-operator"})
+    public Response probeThreatDevice(
+            @PathParam("id") UUID id, @Context HttpServerRequest httpRequest) {
+        ThreatEvent threat =
+                io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                        .call(
+                                () -> {
+                                    ThreatEvent found = ThreatEvent.findById(id);
+                                    if (found != null) {
+                                        requireThreatResolveAccess(found);
+                                    }
+                                    return found;
+                                });
+        if (threat == null) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+
+        String ip = threat.ipAddress;
+        Instant now = Instant.now();
+        if (ip == null || ip.isBlank()) {
+            return Response.ok(
+                            new ThreatProbeResultDto(
+                                    false, false, null, now, "No IP address recorded on alert"))
+                    .build();
+        }
+        if (subnetFilter != null && !subnetFilter.isIpInSubnet(ip)) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(
+                            new ThreatProbeResultDto(
+                                    false,
+                                    false,
+                                    ip,
+                                    now,
+                                    "Target IP is outside configured LAN subnet"))
+                    .build();
+        }
+
+        boolean reachable = icmpSweeper != null && icmpSweeper.checkTargetReachable(ip);
+        boolean queued = false;
+        if (reachable && sightingQueue != null) {
+            NetworkSighting sighting = new NetworkSighting();
+            sighting.ipAddress = ip;
+            sighting.macAddress =
+                    (threat.macAddress != null && !threat.macAddress.isBlank())
+                            ? threat.macAddress
+                            : "00:00:00:00:00:00";
+            sighting.source = "MANUAL_ALERT_PROBE";
+            sighting.observedAt = now;
+            queued = sightingQueue.offer(sighting);
+        }
+
+        auditService.recordSuccess(
+                "THREAT_PROBE",
+                "THREAT",
+                id.toString(),
+                Map.of("ip", ip, "reachable", reachable, "queued", queued),
+                httpRequest);
+
+        String message =
+                reachable
+                        ? "Host is reachable now — active fingerprint probe queued."
+                        : "Host did not respond to probe (currently offline or lease expired).";
+        return Response.ok(new ThreatProbeResultDto(reachable, queued, ip, now, message)).build();
     }
 
     @PUT
@@ -276,10 +419,20 @@ public class ThreatResource {
                 }
                 PhysicalDevice newDevice = new PhysicalDevice();
                 newDevice.deviceType = DeviceType.UNKNOWN;
-                newDevice.firstSeen = threat.detectedAt != null ? threat.detectedAt : Instant.now();
-                newDevice.lastSeen = newDevice.firstSeen;
+                newDevice.firstSeen =
+                        threat.firstSeenAt != null
+                                ? threat.firstSeenAt
+                                : (threat.detectedAt != null ? threat.detectedAt : Instant.now());
+                newDevice.lastSeen = threat.detectedAt != null ? threat.detectedAt : Instant.now();
                 newDevice.status = DeviceStatus.ONLINE;
                 newDevice.confidenceScore = 1.0;
+                String vendor =
+                        threat.macVendor != null
+                                ? threat.macVendor
+                                : MacVendorLookup.lookupVendor(threat.macAddress).orElse(null);
+                if (vendor != null && !vendor.isBlank()) {
+                    newDevice.manufacturer = vendor;
+                }
 
                 if (customName != null && !customName.trim().isEmpty()) {
                     newDevice.displayName = customName.trim();

@@ -125,7 +125,7 @@ export const Settings = () => {
   }
 
   return (
-    <div className="w-full max-w-[1680px] space-y-3">
+    <div className="w-full space-y-3">
       {/* Compact Header */}
       <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
         <div>

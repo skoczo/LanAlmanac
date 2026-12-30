@@ -431,7 +431,7 @@ export const DeviceDetail: React.FC = () => {
   const latestFingerprint = device.fingerprints?.[0]
 
   return (
-    <div className="space-y-4 w-full max-w-[1680px]">
+    <div className="space-y-4 w-full">
       {activeTerminalCredId && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
           <div className="w-full h-full max-w-6xl max-h-[820px]">

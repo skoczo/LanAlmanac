@@ -71,7 +71,7 @@ export const AuditLog: React.FC = () => {
   }
 
   return (
-    <div className="space-y-3 w-full max-w-[1680px]">
+    <div className="space-y-3 w-full">
       {/* Compact Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex items-baseline gap-3">

@@ -300,6 +300,16 @@ class DeviceLivenessManagerTest {
         assertEquals(DeviceStatus.OFFLINE, dbDevice.status);
     }
 
+    @Test
+    void testMarkOfflineIfNoActiveIdentities_AbortsWhenActiveIdentityExists() {
+        // Simulates evaluatePresence() holding a stale snapshot where identities were empty while
+        // a concurrent sighting has already re-activated a current identity.
+        livenessManager.markOfflineIfNoActiveIdentities(testDevice.id, Instant.now());
+
+        PhysicalDevice dbDevice = reloadTestDevice();
+        assertEquals(DeviceStatus.ONLINE, dbDevice.status);
+    }
+
     @Transactional
     protected void addHistoricalIdentity(String ip) {
         testDevice = PhysicalDevice.findById(testDevice.id);

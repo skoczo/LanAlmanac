@@ -556,34 +556,95 @@ public class DeviceIdentityManager {
                 if (!sightingIsPlaceholder) {
                     enforceIpUniqueness(sighting.ipAddress, null);
                 }
+                Instant now = Instant.now();
+                String hostnameLabel =
+                        (resolvedHostname != null && !resolvedHostname.isBlank())
+                                ? resolvedHostname
+                                : "Unknown";
                 String desc =
-                        "Rogue Device Detected: Unauthorized access attempt from "
-                                + (resolvedHostname != null ? resolvedHostname : "Unknown");
-                ThreatEvent existing =
+                        "Rogue Device Detected: Unauthorized access attempt from " + hostnameLabel;
+                String macVendor = MacVendorLookup.lookupVendor(sighting.macAddress).orElse(null);
+                boolean macRandomized = MacVendorLookup.isLocallyAdministered(sighting.macAddress);
+
+                // Deduplicate active rogue alerts by MAC so subsequent sightings (e.g. mDNS/SSDP
+                // resolving a hostname or a DHCP IP change) enrich the same alert instead of
+                // creating duplicate cards.
+                ThreatEvent existingUnresolved = null;
+                if (!sightingIsPlaceholder
+                        && sighting.macAddress != null
+                        && !sighting.macAddress.isBlank()) {
+                    existingUnresolved =
+                            ThreatEvent.find(
+                                            "macAddress = ?1 and resolved = false and description like 'Rogue Device Detected%' order by detectedAt desc",
+                                            sighting.macAddress)
+                                    .firstResult();
+                } else {
+                    existingUnresolved =
+                            ThreatEvent.find(
+                                            "ipAddress = ?1 and macAddress = ?2 and resolved = false and description like 'Rogue Device Detected%' order by detectedAt desc",
+                                            sighting.ipAddress, sighting.macAddress)
+                                    .firstResult();
+                }
+
+                if (existingUnresolved != null) {
+                    existingUnresolved.detectedAt = now;
+                    if (existingUnresolved.firstSeenAt == null) {
+                        existingUnresolved.firstSeenAt = now;
+                    }
+                    existingUnresolved.sightingCount =
+                            Math.max(1, existingUnresolved.sightingCount) + 1;
+                    if (sighting.ipAddress != null && !sighting.ipAddress.isBlank()) {
+                        existingUnresolved.ipAddress = sighting.ipAddress;
+                    }
+                    if (!"Unknown".equalsIgnoreCase(hostnameLabel)
+                            && existingUnresolved.description != null
+                            && existingUnresolved.description.endsWith("from Unknown")) {
+                        existingUnresolved.description = desc;
+                    }
+                    if (existingUnresolved.macVendor == null && macVendor != null) {
+                        existingUnresolved.macVendor = macVendor;
+                    }
+                    existingUnresolved.macRandomized =
+                            existingUnresolved.macRandomized || macRandomized;
+                    existingUnresolved.evidence =
+                            ThreatEvidenceBuilder.mergeEvidence(
+                                    existingUnresolved.evidence,
+                                    sighting,
+                                    candidate,
+                                    resolvedHostname,
+                                    bestMatch,
+                                    bestScore);
+                    existingUnresolved.persist();
+                    threatBroadcaster.fireAsync(existingUnresolved);
+                    return;
+                }
+
+                ThreatEvent alreadyResolved =
                         ThreatEvent.find(
-                                        "ipAddress = ?1 and macAddress = ?2 and description = ?3",
+                                        "ipAddress = ?1 and macAddress = ?2 and description = ?3 and resolved = true",
                                         sighting.ipAddress,
                                         sighting.macAddress,
                                         desc)
                                 .firstResult();
-                if (existing != null) {
-                    if (existing.resolved) {
-                        return; // Ignore if user already explicitly resolved this rogue device
-                        // sighting
-                    }
-                    existing.detectedAt = Instant.now();
-                    existing.persist();
-                    threatBroadcaster.fireAsync(existing);
-                } else {
-                    ThreatEvent threat = new ThreatEvent();
-                    threat.severity = "CRITICAL";
-                    threat.description = desc;
-                    threat.ipAddress = sighting.ipAddress;
-                    threat.macAddress = sighting.macAddress;
-                    threat.detectedAt = Instant.now();
-                    threat.persist();
-                    threatBroadcaster.fireAsync(threat);
+                if (alreadyResolved != null) {
+                    return; // Ignore if user already explicitly resolved this rogue device sighting
                 }
+
+                ThreatEvent threat = new ThreatEvent();
+                threat.severity = "CRITICAL";
+                threat.description = desc;
+                threat.ipAddress = sighting.ipAddress;
+                threat.macAddress = sighting.macAddress;
+                threat.detectedAt = now;
+                threat.firstSeenAt = now;
+                threat.sightingCount = 1;
+                threat.macVendor = macVendor;
+                threat.macRandomized = macRandomized;
+                threat.evidence =
+                        ThreatEvidenceBuilder.mergeEvidence(
+                                null, sighting, candidate, resolvedHostname, bestMatch, bestScore);
+                threat.persist();
+                threatBroadcaster.fireAsync(threat);
                 return; // Do NOT create device in detection mode!
             }
 

@@ -12,8 +12,31 @@ import {
   ChevronDown,
   ChevronRight,
   Layers,
-  CheckCheck
+  CheckCheck,
+  Radio,
+  Cpu,
+  Shuffle,
+  History,
+  Fingerprint
 } from 'lucide-react'
+
+export interface ThreatEvidence {
+  sources?: string[]
+  seenIps?: string[]
+  hostnames?: string[]
+  dhcpOption60?: string
+  dhcpOption55?: string
+  tcpFingerprint?: string
+  mdnsServices?: string[]
+  ssdpUsn?: string
+  httpServerHeader?: string
+  tlsJa4?: string
+  tlsCertSubject?: string
+  openPorts?: number[]
+  closestDeviceId?: string
+  closestDeviceName?: string
+  closestMatchScore?: number
+}
 
 export interface ThreatEvent {
   id: string
@@ -25,6 +48,35 @@ export interface ThreatEvent {
   detectedAt: string
   resolved: boolean
   notes?: string
+  macVendor?: string
+  macRandomized?: boolean
+  firstSeenAt?: string
+  sightingCount?: number
+  evidence?: string
+}
+
+interface ThreatCounts {
+  unresolved: number
+  resolved: number
+  total: number
+}
+
+interface ProbeResult {
+  reachable: boolean
+  queued: boolean
+  ipAddress: string | null
+  probedAt: string
+  message: string
+}
+
+function parseEvidence(raw?: string): ThreatEvidence | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as ThreatEvidence
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
 }
 
 interface DeviceIdentity {
@@ -40,7 +92,12 @@ interface Device {
 
 export const Alerts: React.FC = () => {
   const { apiClient } = useAuth()
-  const [threats, setThreats] = useState<ThreatEvent[]>([])
+  const [activeThreats, setActiveThreats] = useState<ThreatEvent[]>([])
+  const [resolvedThreats, setResolvedThreats] = useState<ThreatEvent[]>([])
+  const [counts, setCounts] = useState<ThreatCounts>({ unresolved: 0, resolved: 0, total: 0 })
+  const [showResolved, setShowResolved] = useState(false)
+  const [resolvedPage, setResolvedPage] = useState(0)
+  const [loadingResolved, setLoadingResolved] = useState(false)
   const [devices, setDevices] = useState<{ [key: string]: string }>({})
   const [macToDevId, setMacToDevId] = useState<{ [key: string]: string }>({})
   const [loading, setLoading] = useState(true)
@@ -48,6 +105,8 @@ export const Alerts: React.FC = () => {
   const [hostnameEdits, setHostnameEdits] = useState<{ [key: string]: string }>({})
   const [noteEdits, setNoteEdits] = useState<{ [key: string]: string }>({})
   const [expandedNotes, setExpandedNotes] = useState<{ [key: string]: boolean }>({})
+  const [probingId, setProbingId] = useState<string | null>(null)
+  const [probeResults, setProbeResults] = useState<{ [key: string]: ProbeResult }>({})
 
   const [groupByDevice, setGroupByDevice] = useState(true)
   const [collapsedDevices, setCollapsedDevices] = useState<{ [key: string]: boolean }>({})
@@ -55,13 +114,32 @@ export const Alerts: React.FC = () => {
   const [resolvingDevice, setResolvingDevice] = useState<string | null>(null)
   const [resolvingAll, setResolvingAll] = useState(false)
 
+  const RESOLVED_PAGE_SIZE = 50
+
+  const fetchResolvedPage = useCallback(async (page: number, append: boolean) => {
+    try {
+      setLoadingResolved(true)
+      const data = await apiClient<ThreatEvent[]>(
+        `/api/threats?resolved=true&page=${page}&size=${RESOLVED_PAGE_SIZE}`
+      )
+      setResolvedThreats(prev => (append ? [...prev, ...data] : data))
+      setResolvedPage(page)
+    } catch (err) {
+      console.error('Failed to fetch resolved alerts', err)
+    } finally {
+      setLoadingResolved(false)
+    }
+  }, [apiClient])
+
   const fetchData = useCallback(async () => {
     try {
-      const [threatsData, devicesData] = await Promise.all([
-        apiClient<ThreatEvent[]>('/api/threats'),
+      const [activeData, countsData, devicesData] = await Promise.all([
+        apiClient<ThreatEvent[]>('/api/threats?resolved=false&page=0&size=200'),
+        apiClient<ThreatCounts>('/api/threats/counts'),
         apiClient<Device[]>('/api/devices')
       ])
-      setThreats(threatsData)
+      setActiveThreats(activeData)
+      setCounts(countsData)
       
       const devMap: { [key: string]: string } = {}
       const macMap: { [key: string]: string } = {}
@@ -77,16 +155,46 @@ export const Alerts: React.FC = () => {
 
       setDevices(devMap)
       setMacToDevId(macMap)
+      if (showResolved) {
+        await fetchResolvedPage(0, false)
+      }
     } catch (err) {
       console.error('Failed to fetch data', err)
     } finally {
       setLoading(false)
     }
-  }, [apiClient])
+  }, [apiClient, showResolved, fetchResolvedPage])
 
   useEffect(() => {
     void fetchData()
   }, [fetchData])
+
+  const handleToggleResolved = async () => {
+    const next = !showResolved
+    setShowResolved(next)
+    if (next && resolvedThreats.length === 0) {
+      await fetchResolvedPage(0, false)
+    }
+  }
+
+  const handleProbeThreat = async (id: string) => {
+    try {
+      setProbingId(id)
+      const result = await apiClient<ProbeResult>(`/api/threats/${id}/probe`, {
+        method: 'POST'
+      })
+      setProbeResults(prev => ({ ...prev, [id]: result }))
+      if (result.reachable) {
+        window.setTimeout(() => {
+          void fetchData()
+        }, 2500)
+      }
+    } catch (err) {
+      console.error('Failed to probe threat device', err)
+    } finally {
+      setProbingId(null)
+    }
+  }
 
   const handleResolve = async (id: string) => {
     try {
@@ -199,9 +307,6 @@ export const Alerts: React.FC = () => {
     }
   }
 
-  const activeThreats = threats.filter(t => !t.resolved)
-  const resolvedThreats = threats.filter(t => t.resolved)
-
   const deviceGroups = useMemo(() => {
     const groups: { [key: string]: { deviceId: string; name: string; threats: ThreatEvent[]; highestSeverity: string } } = {}
     for (const t of activeThreats) {
@@ -291,11 +396,43 @@ export const Alerts: React.FC = () => {
               {threat.description}
             </p>
             
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-4 text-[11px] text-text-muted font-mono bg-bg-surface-raised/50 p-2 rounded-lg">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-muted font-mono bg-bg-surface-raised/50 px-2.5 py-1.5 rounded-lg">
                 <span>IP: {threat.ipAddress}</span>
                 <span>MAC: {threat.macAddress}</span>
+                {threat.sightingCount && threat.sightingCount > 1 && (
+                  <span
+                    className="text-text-secondary"
+                    title={
+                      threat.firstSeenAt
+                        ? `First seen: ${new Date(threat.firstSeenAt).toLocaleString()}`
+                        : undefined
+                    }
+                  >
+                    Seen {threat.sightingCount}x
+                  </span>
+                )}
               </div>
+
+              {threat.macVendor && (
+                <div
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-300 bg-sky-500/10 border border-sky-500/25 px-2.5 py-1 rounded-lg"
+                  title="MAC OUI Vendor"
+                >
+                  <Cpu className="w-3 h-3" />
+                  {threat.macVendor}
+                </div>
+              )}
+
+              {threat.macRandomized && (
+                <div
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-1 rounded-lg"
+                  title="Locally administered MAC address (often iOS/Android/Windows private MAC or virtual NIC)"
+                >
+                  <Shuffle className="w-3 h-3" />
+                  Randomized / Local MAC
+                </div>
+              )}
               
               {threat.notes && !expandedNotes[threat.id] && (
                 <div className="text-[11px] text-text-secondary bg-accent-info/5 border border-accent-info/20 px-3 py-1.5 rounded-lg flex items-center gap-2 max-w-md truncate">
@@ -304,6 +441,76 @@ export const Alerts: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {(() => {
+              const ev = parseEvidence(threat.evidence)
+              if (!ev) return null
+              const clues: { label: string; value: string }[] = []
+              if (ev.sources && ev.sources.length > 0) {
+                clues.push({ label: 'Source', value: ev.sources.join(', ') })
+              }
+              if (ev.dhcpOption60) {
+                clues.push({ label: 'DHCP Vendor', value: ev.dhcpOption60 })
+              }
+              if (ev.httpServerHeader) {
+                clues.push({ label: 'HTTP', value: ev.httpServerHeader })
+              }
+              if (ev.ssdpUsn) {
+                clues.push({ label: 'SSDP', value: ev.ssdpUsn })
+              }
+              if (ev.tlsCertSubject) {
+                clues.push({ label: 'TLS Cert', value: ev.tlsCertSubject })
+              }
+              if (ev.tcpFingerprint) {
+                clues.push({ label: 'TCP OS', value: ev.tcpFingerprint })
+              }
+              if (ev.openPorts && ev.openPorts.length > 0) {
+                clues.push({ label: 'Open Ports', value: ev.openPorts.join(', ') })
+              }
+              if (ev.mdnsServices && ev.mdnsServices.length > 0) {
+                clues.push({ label: 'mDNS', value: ev.mdnsServices.slice(0, 4).join(', ') })
+              }
+              if (ev.seenIps && ev.seenIps.length > 1) {
+                clues.push({ label: 'Seen IPs', value: ev.seenIps.join(', ') })
+              }
+              if (ev.closestDeviceName && ev.closestMatchScore) {
+                clues.push({
+                  label: 'Closest Match',
+                  value: `${ev.closestDeviceName} (${Math.round(ev.closestMatchScore * 100)}%)`
+                })
+              }
+              if (clues.length === 0) return null
+              return (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 text-text-muted mr-1">
+                    <Fingerprint className="w-3 h-3" />
+                    Clues:
+                  </span>
+                  {clues.map((c) => (
+                    <span
+                      key={c.label}
+                      className="px-2 py-0.5 rounded bg-bg-surface-raised border border-border-subtle text-text-secondary font-mono max-w-xs truncate"
+                      title={`${c.label}: ${c.value}`}
+                    >
+                      <span className="text-text-muted">{c.label}:</span> {c.value}
+                    </span>
+                  ))}
+                </div>
+              )
+            })()}
+
+            {probeResults[threat.id] && (
+              <div
+                className={`mt-2 text-[11px] px-2.5 py-1.5 rounded-lg border inline-flex items-center gap-2 ${
+                  probeResults[threat.id].reachable
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-bg-surface-raised border-border-subtle text-text-secondary'
+                }`}
+              >
+                <Radio className="w-3.5 h-3.5" />
+                {probeResults[threat.id].message}
+              </div>
+            )}
           </div>
         </div>
         
@@ -390,6 +597,18 @@ export const Alerts: React.FC = () => {
                 </div>
               )}
               
+              {threat.ipAddress && (
+                <button
+                  onClick={() => void handleProbeThreat(threat.id)}
+                  disabled={probingId === threat.id}
+                  className="flex items-center gap-1.5 px-3 py-1.5 border border-border-subtle hover:border-sky-400 hover:text-sky-300 text-text-secondary text-[10px] font-bold uppercase tracking-wider rounded-lg transition-colors disabled:opacity-50"
+                  title="Check if this IP is currently online and run active fingerprint probes"
+                >
+                  <Radio className={`w-3.5 h-3.5 ${probingId === threat.id ? 'animate-pulse' : ''}`} />
+                  {probingId === threat.id ? 'Probing...' : 'Probe Now'}
+                </button>
+              )}
+
               <button 
                 onClick={() => {
                   setExpandedNotes({ ...expandedNotes, [threat.id]: true })
@@ -447,19 +666,19 @@ export const Alerts: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 w-full max-w-[1680px]">
+    <div className="space-y-4 w-full">
       {/* Compact Header with Inline Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex items-center gap-3">
           <h1 className="text-base font-semibold text-text-primary tracking-tight">Security Alerts</h1>
           <span
             className={`px-2 py-0.5 rounded font-mono text-xs font-medium border ${
-              activeThreats.length > 0
+              counts.unresolved > 0
                 ? 'bg-red-500/10 text-red-400 border-red-500/20'
                 : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
             }`}
           >
-            {activeThreats.length} unresolved
+            {counts.unresolved} unresolved
           </span>
         </div>
 
@@ -591,19 +810,54 @@ export const Alerts: React.FC = () => {
           )}
         </div>
 
-        {/* Resolved Alerts Section */}
-        {resolvedThreats.length > 0 && (
+        {/* Resolved Alerts Section (lazy-loaded & paginated) */}
+        {counts.resolved > 0 && (
           <div className="space-y-2.5 pt-2">
             <div className="flex items-center justify-between border-b border-border-subtle pb-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                Resolved History
-              </h2>
-              <span className="font-mono text-xs text-text-muted">{resolvedThreats.length} resolved</span>
+              <button
+                type="button"
+                onClick={() => void handleToggleResolved()}
+                className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+              >
+                {showResolved ? (
+                  <ChevronDown className="w-4 h-4 text-text-muted" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-text-muted" />
+                )}
+                <History className="w-3.5 h-3.5 text-text-muted" />
+                <span>Resolved History</span>
+                <span className="font-mono text-xs font-normal text-text-muted normal-case">
+                  ({counts.resolved.toLocaleString()} resolved)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleResolved()}
+                className="px-2.5 py-1 rounded-md bg-bg-surface-raised border border-border-subtle text-xs text-text-secondary hover:text-text-primary font-medium transition-colors cursor-pointer"
+              >
+                {showResolved ? 'Hide History' : 'Show Resolved History'}
+              </button>
             </div>
 
-            <div className="space-y-2.5">
-              {resolvedThreats.map(renderThreatCard)}
-            </div>
+            {showResolved && (
+              <div className="space-y-2.5">
+                {resolvedThreats.map(renderThreatCard)}
+                {resolvedThreats.length < counts.resolved && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      disabled={loadingResolved}
+                      onClick={() => void fetchResolvedPage(resolvedPage + 1, true)}
+                      className="px-4 py-2 rounded-md bg-bg-surface-raised border border-border-subtle text-xs text-text-secondary hover:text-text-primary font-medium transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {loadingResolved
+                        ? 'Loading...'
+                        : `Showing ${resolvedThreats.length.toLocaleString()} of ${counts.resolved.toLocaleString()} resolved — Load ${RESOLVED_PAGE_SIZE} more`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

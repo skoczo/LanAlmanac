@@ -36,7 +36,7 @@ export const Dashboard: React.FC = () => {
     Promise.all([
       apiClient<Device[]>('/api/devices'),
       apiClient<{ key: string; value: string }[]>('/api/settings').catch(() => []),
-      apiClient<ThreatEvent[]>('/api/threats').catch(() => []),
+      apiClient<ThreatEvent[]>('/api/threats?resolved=false').catch(() => []),
       apiClient<unknown>('/api/analytics/health')
         .then((res) => parseApiResponse(NetworkHealthSummarySchema, res, 'analytics/health'))
         .catch(() => null),
@@ -116,7 +116,7 @@ export const Dashboard: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 w-full max-w-[1680px]">
+    <div className="space-y-4 w-full">
       {/* Compact Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div>
@@ -207,7 +207,7 @@ export const Dashboard: React.FC = () => {
             </div>
             <span className="text-[11px] font-mono text-text-muted">{deviceTypeData.length} types</span>
           </div>
-          <div className="h-[190px] w-full">
+          <div className="h-[220px] 2xl:h-[270px] w-full">
             {deviceTypeData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -246,13 +246,13 @@ export const Dashboard: React.FC = () => {
             </h3>
             <span className="text-[11px] text-text-muted">Top 5</span>
           </div>
-          <div className="h-[190px] w-full">
+          <div className="h-[220px] 2xl:h-[270px] w-full">
             {topPortsData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topPortsData} layout="vertical" margin={{ top: 0, right: 12, left: -12, bottom: 0 }}>
+                <BarChart data={topPortsData} layout="vertical" margin={{ top: 0, right: 16, left: 4, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#27272a" />
                   <XAxis type="number" stroke="#a1a1aa" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis dataKey="name" type="category" stroke="#a1a1aa" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis dataKey="name" type="category" width={68} stroke="#a1a1aa" fontSize={11} tickLine={false} axisLine={false} />
                   <Tooltip
                     contentStyle={{ backgroundColor: '#111113', borderColor: '#27272a', borderRadius: '6px', fontSize: '12px' }}
                     itemStyle={{ color: '#38bdf8', fontSize: '12px' }}
@@ -278,7 +278,7 @@ export const Dashboard: React.FC = () => {
               View all &rarr;
             </Link>
           </div>
-          <div className="flex-1 overflow-y-auto max-h-[205px] divide-y divide-border-subtle/70">
+          <div className="flex-1 overflow-y-auto max-h-[240px] 2xl:max-h-[290px] divide-y divide-border-subtle/70">
             {threats.length === 0 ? (
               <div className="text-xs text-text-muted text-center py-10">No threats detected.</div>
             ) : (

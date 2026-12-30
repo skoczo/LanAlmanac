@@ -314,7 +314,7 @@ export const ContainersPage: React.FC = () => {
   const blockedSources = sources.filter((s) => s.tlsStatus === 'UNTRUSTED_CERT').length
 
   return (
-    <div className="space-y-3 w-full max-w-[1680px]">
+    <div className="space-y-3 w-full">
       {/* Compact Header + Inline Stat Pills */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
         <div className="flex flex-wrap items-center gap-3">
