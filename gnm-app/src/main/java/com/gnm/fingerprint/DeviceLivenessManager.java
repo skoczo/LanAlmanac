@@ -257,12 +257,27 @@ public class DeviceLivenessManager {
                         .distinct()
                         .toList();
 
-        // If the device has no current active identities on the network, it cannot be considered
-        // online. Re-verify inside the write transaction against stale snapshots so a concurrent
-        // sighting that just activated an identity cannot be overwritten back to OFFLINE.
+        // Mobile phones sleep longer in Doze/power-save modes when using default fleet thresholds.
+        int effActiveCheckSeconds = activeCheckSeconds;
+        int effMissedThreshold = missedThreshold;
+        if (device.deviceType == com.gnm.model.enums.DeviceType.PHONE && missedThreshold >= 5) {
+            effActiveCheckSeconds = Math.max(activeCheckSeconds, 180);
+            effMissedThreshold = missedThreshold + 2;
+        }
+
+        // If the device has no current active identities on the network, wait until its own
+        // persisted lastSeen exceeds the silence window before marking it OFFLINE. This prevents
+        // false OFFLINE flapping when enforceIpUniqueness transiently deactivates a contested or
+        // dual-interface IP while the device is actively talking on the network.
         if (currentIps.isEmpty()) {
             if (device.status != DeviceStatus.OFFLINE) {
-                self.markOfflineIfNoActiveIdentities(device.id, now);
+                long deviceSilenceSeconds =
+                        device.lastSeen != null
+                                ? java.time.Duration.between(device.lastSeen, now).getSeconds()
+                                : Long.MAX_VALUE;
+                if (deviceSilenceSeconds > effActiveCheckSeconds) {
+                    self.markOfflineIfNoActiveIdentities(device.id, now, effActiveCheckSeconds);
+                }
             }
             return;
         }
@@ -285,14 +300,6 @@ public class DeviceLivenessManager {
                     return;
                 }
             }
-        }
-
-        // Mobile phones sleep longer in Doze/power-save modes when using default fleet thresholds.
-        int effActiveCheckSeconds = activeCheckSeconds;
-        int effMissedThreshold = missedThreshold;
-        if (device.deviceType == com.gnm.model.enums.DeviceType.PHONE && missedThreshold >= 5) {
-            effActiveCheckSeconds = Math.max(activeCheckSeconds, 180);
-            effMissedThreshold = missedThreshold + 2;
         }
 
         Instant latestSeen = device.lastSeen;
@@ -552,6 +559,12 @@ public class DeviceLivenessManager {
 
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     public void markOfflineIfNoActiveIdentities(java.util.UUID deviceId, Instant evaluatedAt) {
+        markOfflineIfNoActiveIdentities(deviceId, evaluatedAt, 0);
+    }
+
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    public void markOfflineIfNoActiveIdentities(
+            java.util.UUID deviceId, Instant evaluatedAt, int graceSeconds) {
         PhysicalDevice device = PhysicalDevice.findById(deviceId);
         if (device == null || device.status == DeviceStatus.OFFLINE) {
             return;
@@ -565,10 +578,15 @@ public class DeviceLivenessManager {
         if (activeIdentities > 0) {
             return;
         }
-        if (evaluatedAt != null
-                && device.lastSeen != null
-                && device.lastSeen.isAfter(evaluatedAt)) {
-            return;
+        if (evaluatedAt != null && device.lastSeen != null) {
+            if (graceSeconds <= 0) {
+                if (device.lastSeen.isAfter(evaluatedAt)) {
+                    return;
+                }
+            } else if (java.time.Duration.between(device.lastSeen, evaluatedAt).getSeconds()
+                    <= graceSeconds) {
+                return;
+            }
         }
         com.gnm.model.NetworkIdentity latestId =
                 com.gnm.model.NetworkIdentity.find(
