@@ -34,4 +34,19 @@ public class ThreatEvent extends PanacheEntityBase {
 
     @Column(name = "notes", columnDefinition = "TEXT")
     public String notes;
+
+    @Column(name = "mac_vendor", length = 160)
+    public String macVendor;
+
+    @Column(name = "mac_randomized")
+    public boolean macRandomized = false;
+
+    @Column(name = "first_seen_at")
+    public Instant firstSeenAt;
+
+    @Column(name = "sighting_count")
+    public int sightingCount = 1;
+
+    @Column(name = "evidence", columnDefinition = "TEXT")
+    public String evidence;
 }

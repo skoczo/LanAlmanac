@@ -290,14 +290,49 @@ class DeviceLivenessManagerTest {
     }
 
     @Test
-    void testEvaluatePresence_NoCurrentIdentitiesMarksDeviceOffline() {
+    void testEvaluatePresence_NoCurrentIdentities_RecentlySeenStaysOnline() {
+        // Transient IP contention (e.g. enforceIpUniqueness clearing current=true on a shared or
+        // dual-interface IP) must not immediately mark a recently-seen device OFFLINE.
         deactivateAllIdentities();
+
+        livenessManager.evaluatePresence();
+
+        PhysicalDevice dbDevice = reloadTestDevice();
+        assertEquals(DeviceStatus.ONLINE, dbDevice.status);
+    }
+
+    @Test
+    void testEvaluatePresence_NoCurrentIdentitiesMarksDeviceOfflineAfterSilence() {
+        deactivateAllIdentities();
+        pushDeviceLastSeenBack(90);
+        // Traffic on the reassigned historical IP from another host must not keep this device
+        // online once its own lastSeen is past the silence window.
         livenessManager.recordActivity(testIp);
 
         livenessManager.evaluatePresence();
 
-        PhysicalDevice dbDevice = PhysicalDevice.findById(testDevice.id);
+        PhysicalDevice dbDevice = reloadTestDevice();
         assertEquals(DeviceStatus.OFFLINE, dbDevice.status);
+    }
+
+    @Test
+    void testMarkOfflineIfNoActiveIdentities_AbortsWhenRecentlySeenWithinGraceWindow() {
+        deactivateAllIdentities();
+
+        livenessManager.markOfflineIfNoActiveIdentities(testDevice.id, Instant.now(), 60);
+
+        PhysicalDevice dbDevice = reloadTestDevice();
+        assertEquals(DeviceStatus.ONLINE, dbDevice.status);
+    }
+
+    @Test
+    void testMarkOfflineIfNoActiveIdentities_AbortsWhenActiveIdentityExists() {
+        // Simulates evaluatePresence() holding a stale snapshot where identities were empty while
+        // a concurrent sighting has already re-activated a current identity.
+        livenessManager.markOfflineIfNoActiveIdentities(testDevice.id, Instant.now());
+
+        PhysicalDevice dbDevice = reloadTestDevice();
+        assertEquals(DeviceStatus.ONLINE, dbDevice.status);
     }
 
     @Transactional

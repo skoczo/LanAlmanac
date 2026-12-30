@@ -11,12 +11,10 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  Database,
   Loader2,
   RefreshCw,
   Save,
   Server,
-  ShieldAlert,
   ShieldCheck
 } from 'lucide-react'
 
@@ -180,183 +178,179 @@ export const VulnerabilitiesPage: React.FC = () => {
   const fixReadyCount = vulns.filter((v) => v.fixAvailableNow).length
 
   return (
-    <div className="p-8 space-y-6 max-w-7xl mx-auto">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2.5 text-text-primary">
-            <ShieldAlert className="w-7 h-7 text-accent-danger" />
-            Fleet Vulnerability Center
+    <div className="space-y-3 w-full">
+      {/* Compact Header + Inline Summary Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-base font-semibold tracking-tight text-text-primary">
+            Vulnerabilities
           </h1>
-          <p className="text-sm text-text-secondary mt-1">
-            Centralized passive CVE assessment across managed hosts & local offline database management
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span className="px-2 py-0.5 rounded bg-bg-surface border border-border-subtle text-text-primary">
+              {vulns.length} matching
+            </span>
+            <span className="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-400">
+              {criticalCount} critical
+            </span>
+            <span className="px-2 py-0.5 rounded bg-orange-500/10 border border-orange-500/20 text-orange-400">
+              {highCount} high
+            </span>
+            <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+              {fixReadyCount} patch ready
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-border-subtle">
-        <button
-          onClick={() => setActiveTab('findings')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'findings'
-              ? 'border-accent-primary text-accent-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <ShieldAlert className="w-4 h-4" /> Fleet Findings
-          {vulns.length > 0 && (
-            <span className="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-bg-surface-raised border border-border-subtle">
-              {vulns.length}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('database')}
-          className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'database'
-              ? 'border-accent-primary text-accent-primary'
-              : 'border-transparent text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <Database className="w-4 h-4" /> Vulnerability Database & Sync
-          {hasActiveSync && (
-            <span className="inline-block w-2 h-2 rounded-full bg-accent-warning animate-pulse ml-1" />
-          )}
-        </button>
+      {/* Tabs + Inline Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => setActiveTab('findings')}
+            className={`pb-2 -mb-2.5 flex items-center gap-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'findings'
+                ? 'border-accent-primary text-text-primary'
+                : 'border-transparent text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            Fleet Findings
+            <span className="font-mono text-text-muted">{vulns.length}</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('database')}
+            className={`pb-2 -mb-2.5 flex items-center gap-1.5 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+              activeTab === 'database'
+                ? 'border-accent-primary text-text-primary'
+                : 'border-transparent text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            Database &amp; Sync
+            {hasActiveSync && (
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+            )}
+          </button>
+        </div>
+
+        {activeTab === 'findings' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Filter by status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="bg-bg-surface border border-border-subtle rounded-md px-2.5 py-1 text-xs text-text-primary cursor-pointer"
+            >
+              <option value="">Status: All</option>
+              <option value="OPEN">Open</option>
+              <option value="ACCEPTED_RISK">Accepted Risk</option>
+              <option value="FALSE_POSITIVE">False Positive</option>
+              <option value="FIXED">Fixed</option>
+            </select>
+
+            <select
+              aria-label="Filter by severity"
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value)}
+              className="bg-bg-surface border border-border-subtle rounded-md px-2.5 py-1 text-xs text-text-primary cursor-pointer"
+            >
+              <option value="">Severity: All</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
+
+            <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer ml-1">
+              <input
+                type="checkbox"
+                checked={fixAvailableOnly}
+                onChange={(e) => setFixAvailableOnly(e.target.checked)}
+                className="accent-accent-primary"
+              />
+              Fix available
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Tab 1: Fleet Findings */}
       {activeTab === 'findings' && (
-        <div className="space-y-6">
-          {/* Filters Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <select
-                aria-label="Filter by status"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="bg-bg-surface border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-primary"
-              >
-                <option value="">All Statuses</option>
-                <option value="OPEN">Open</option>
-                <option value="ACCEPTED_RISK">Accepted Risk</option>
-                <option value="FALSE_POSITIVE">False Positive</option>
-                <option value="FIXED">Fixed</option>
-              </select>
-
-              <select
-                aria-label="Filter by severity"
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value)}
-                className="bg-bg-surface border border-border-subtle rounded-xl px-3 py-2 text-xs text-text-primary"
-              >
-                <option value="">All Severities</option>
-                <option value="CRITICAL">Critical</option>
-                <option value="HIGH">High</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="LOW">Low</option>
-              </select>
-
-              <label className="flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fixAvailableOnly}
-                  onChange={(e) => setFixAvailableOnly(e.target.checked)}
-                  className="accent-accent-primary"
-                />
-                Fix available in repo
-              </label>
+        <div className="bg-bg-surface border border-border-subtle rounded-lg overflow-hidden">
+          {loadingVulns ? (
+            <div className="py-10 text-center text-xs text-text-muted">Loading fleet vulnerabilities...</div>
+          ) : vulns.length === 0 ? (
+            <div className="py-10 text-center text-xs text-text-secondary flex flex-col items-center gap-2">
+              <ShieldCheck className="w-6 h-6 text-emerald-400" />
+              <span>No vulnerabilities match the current filter across the fleet.</span>
             </div>
-          </div>
-
-          {/* Summary KPIs */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-bg-surface border border-border-subtle rounded-2xl p-5">
-              <span className="text-xs text-text-secondary uppercase font-bold">Total Matching</span>
-              <p className="text-2xl font-bold text-text-primary mt-1">{vulns.length}</p>
-            </div>
-            <div className="bg-bg-surface border border-accent-danger/30 rounded-2xl p-5">
-              <span className="text-xs text-accent-danger uppercase font-bold">Critical</span>
-              <p className="text-2xl font-bold text-accent-danger mt-1">{criticalCount}</p>
-            </div>
-            <div className="bg-bg-surface border border-orange-500/30 rounded-2xl p-5">
-              <span className="text-xs text-orange-400 uppercase font-bold">High</span>
-              <p className="text-2xl font-bold text-orange-400 mt-1">{highCount}</p>
-            </div>
-            <div className="bg-bg-surface border border-accent-success/30 rounded-2xl p-5">
-              <span className="text-xs text-accent-success uppercase font-bold">Patch Ready Now</span>
-              <p className="text-2xl font-bold text-accent-success mt-1">{fixReadyCount}</p>
-            </div>
-          </div>
-
-          {/* Findings Table */}
-          <div className="bg-bg-surface border border-border-subtle rounded-2xl p-6 shadow-lg">
-            {loadingVulns ? (
-              <div className="py-12 text-center text-xs text-text-muted">Loading fleet vulnerabilities...</div>
-            ) : vulns.length === 0 ? (
-              <div className="py-12 text-center text-xs text-text-secondary flex flex-col items-center gap-2">
-                <ShieldCheck className="w-8 h-8 text-accent-success" />
-                <span>No vulnerabilities match the current filter across the fleet.</span>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-border-subtle text-text-secondary uppercase tracking-wider text-[10px]">
-                      <th className="py-2.5 px-3">Severity</th>
-                      <th className="py-2.5 px-3">Advisory / CVE</th>
-                      <th className="py-2.5 px-3">Device</th>
-                      <th className="py-2.5 px-3">Package</th>
-                      <th className="py-2.5 px-3">Installed</th>
-                      <th className="py-2.5 px-3">Fixed Version</th>
-                      <th className="py-2.5 px-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border-subtle/50">
-                    {vulns.map((v) => (
-                      <tr key={v.id} className="hover:bg-bg-surface-raised/60">
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold">{v.severity}</span>
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-text-muted bg-bg-base border border-border-subtle">
-                              {v.cvssScore != null ? `CVSS ${v.cvssScore.toFixed(1)}` : 'CVSS N/A'}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono font-semibold text-text-primary">
-                          {v.advisoryId}
-                          {v.cveAliases.length > 0 && (
-                            <span className="ml-2 text-text-muted">({v.cveAliases.join(', ')})</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <Link
-                            to="/devices/$id"
-                            params={{ id: v.deviceId }}
-                            className="text-accent-primary hover:underline font-semibold"
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-border-subtle bg-[#0c0c0e] text-text-muted uppercase tracking-wider text-[11px] font-medium">
+                    <th className="py-2 px-4">Severity</th>
+                    <th className="py-2 px-4">Advisory / CVE</th>
+                    <th className="py-2 px-4">Device</th>
+                    <th className="py-2 px-4">Package</th>
+                    <th className="py-2 px-4">Installed</th>
+                    <th className="py-2 px-4">Fixed Version</th>
+                    <th className="py-2 px-4">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle/70">
+                  {vulns.map((v) => (
+                    <tr key={v.id} className="hover:bg-bg-surface-raised/60 transition-colors">
+                      <td className="py-2 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`font-semibold text-[11px] ${
+                              v.severity === 'CRITICAL'
+                                ? 'text-red-400'
+                                : v.severity === 'HIGH'
+                                ? 'text-orange-400'
+                                : v.severity === 'MEDIUM'
+                                ? 'text-amber-400'
+                                : 'text-text-secondary'
+                            }`}
                           >
-                            {v.deviceName || v.deviceId}
-                          </Link>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono">{v.packageName}</td>
-                        <td className="py-2.5 px-3 font-mono text-text-secondary">{v.installedVersion}</td>
-                        <td className="py-2.5 px-3 font-mono text-accent-success">
-                          {v.fixedVersion || '-'}
-                          {v.fixAvailableNow && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-accent-success/20 text-accent-success">
-                              Ready
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3">{v.status}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
+                            {v.severity}
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono text-text-muted bg-bg-base border border-border-subtle">
+                            {v.cvssScore != null ? v.cvssScore.toFixed(1) : 'N/A'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2 px-4 font-mono font-medium text-text-primary whitespace-nowrap">
+                        {v.advisoryId}
+                        {v.cveAliases.length > 0 && (
+                          <span className="ml-1.5 text-text-muted text-[11px]">({v.cveAliases.join(', ')})</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-4 whitespace-nowrap">
+                        <Link
+                          to="/devices/$id"
+                          params={{ id: v.deviceId }}
+                          className="text-accent-primary hover:underline font-medium"
+                        >
+                          {v.deviceName || v.deviceId}
+                        </Link>
+                      </td>
+                      <td className="py-2 px-4 font-mono text-text-primary whitespace-nowrap">{v.packageName}</td>
+                      <td className="py-2 px-4 font-mono text-text-secondary whitespace-nowrap">{v.installedVersion}</td>
+                      <td className="py-2 px-4 font-mono text-emerald-400 whitespace-nowrap">
+                        {v.fixedVersion || '—'}
+                        {v.fixAvailableNow && (
+                          <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">
+                            Ready
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-4 whitespace-nowrap text-text-secondary">{v.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

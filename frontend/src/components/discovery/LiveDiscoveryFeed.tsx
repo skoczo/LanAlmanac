@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Activity, Radio, Target, CheckCircle2, XCircle } from 'lucide-react'
+import { Radio } from 'lucide-react'
 import { useAuth } from '../../lib/auth/auth-context'
 
 export interface DiscoveryActivityEvent {
@@ -34,7 +34,7 @@ export const LiveDiscoveryFeed: React.FC = () => {
           try {
             const data = JSON.parse(event.data)
             if (data.type === 'ACTIVITY') {
-              setEvents((prev) => [data, ...prev].slice(0, 50)) // Keep last 50 events
+              setEvents((prev) => [data, ...prev].slice(0, 50))
             } else if (data.type === 'NEW_DEVICE' || data.type === 'STATUS_CHANGE') {
               const mapped: DiscoveryActivityEvent = {
                 type: data.type,
@@ -66,73 +66,60 @@ export const LiveDiscoveryFeed: React.FC = () => {
     }
   }, [apiClient])
 
-  const getActionIcon = (action: string, details: string) => {
+  const getBadge = (action: string, details: string) => {
     if (action === 'TARGETED_SCAN_RESULT' && details.includes('Did not respond')) {
-      return <XCircle className="w-4 h-4 text-red-400" />
+      return { label: 'TIMEOUT', cls: 'bg-red-500/10 text-red-400 border-red-500/20' }
     }
     switch (action) {
       case 'PASSIVE_HEARTBEAT':
-        return <Activity className="w-4 h-4 text-cyan-400" />
+        return { label: 'BPF', cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' }
       case 'TARGETED_SCAN':
-        return <Target className="w-4 h-4 text-amber-400" />
+        return { label: 'SCAN', cls: 'bg-amber-500/10 text-amber-400 border-amber-500/20' }
       case 'TARGETED_SCAN_RESULT':
-        return <CheckCircle2 className="w-4 h-4 text-green-400" />
+        return { label: 'OK', cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' }
+      case 'NEW_DEVICE':
+        return { label: 'NEW', cls: 'bg-blue-500/10 text-blue-400 border-blue-500/20' }
       default:
-        return <Radio className="w-4 h-4 text-slate-400" />
-    }
-  }
-
-  const getActionColor = (action: string, details: string) => {
-    if (action === 'TARGETED_SCAN_RESULT' && details.includes('Did not respond')) {
-      return 'bg-red-500/10 border-red-500/20'
-    }
-    switch (action) {
-      case 'PASSIVE_HEARTBEAT':
-        return 'bg-cyan-500/10 border-cyan-500/20'
-      case 'TARGETED_SCAN':
-        return 'bg-amber-500/10 border-amber-500/20'
-      case 'TARGETED_SCAN_RESULT':
-        return 'bg-green-500/10 border-green-500/20'
-      default:
-        return 'bg-slate-500/10 border-slate-500/20'
+        return { label: 'EVENT', cls: 'bg-bg-surface-raised text-text-secondary border-border-subtle' }
     }
   }
 
   return (
-    <div className="flex flex-col h-64 overflow-hidden rounded-xl bg-slate-900/40 border border-white/5 mt-4">
-      <div className="p-3 border-b border-white/5 bg-slate-900/60 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
-          <Radio className="w-4 h-4 text-cyan-400 animate-pulse" />
+    <div className="flex flex-col h-full min-h-[260px] max-h-[340px] overflow-hidden rounded-lg bg-bg-surface border border-border-subtle">
+      <div className="px-4 py-2.5 border-b border-border-subtle flex items-center justify-between shrink-0">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary flex items-center gap-2">
+          <Radio className="w-3.5 h-3.5 text-emerald-400" />
           Live Discovery Stream
         </h3>
-        <span className="text-xs text-slate-500">{events.length} events</span>
+        <span className="text-[11px] font-mono text-text-muted">{events.length} events</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto divide-y divide-border-subtle/60">
         {events.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-xs text-slate-500 italic">
+          <div className="h-full flex items-center justify-center text-xs text-text-muted py-12">
             Waiting for network activity...
           </div>
         ) : (
-          events.map((ev, i) => (
-            <div
-              key={i}
-              className={`flex items-start gap-3 p-2 rounded-lg border ${getActionColor(ev.action, ev.details)} transition-all animate-in fade-in slide-in-from-top-2 duration-300`}
-            >
-              <div className="mt-0.5">{getActionIcon(ev.action, ev.details)}</div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-mono text-slate-200">
-                    {ev.displayName ? `${ev.displayName} (${ev.ipAddress})` : ev.ipAddress}
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    {new Date(ev.timestamp).toLocaleTimeString()}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">{ev.details}</p>
+          events.map((ev, i) => {
+            const badge = getBadge(ev.action, ev.details)
+            return (
+              <div
+                key={i}
+                className="px-4 py-2 flex items-center gap-3 text-xs hover:bg-bg-surface-raised/60 transition-colors"
+              >
+                <span className="font-mono text-[11px] text-text-muted shrink-0">
+                  {new Date(ev.timestamp).toLocaleTimeString()}
+                </span>
+                <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold font-mono shrink-0 ${badge.cls}`}>
+                  {badge.label}
+                </span>
+                <span className="font-mono text-text-primary shrink-0">
+                  {ev.displayName ? `${ev.displayName} (${ev.ipAddress})` : ev.ipAddress}
+                </span>
+                <span className="text-text-secondary truncate min-w-0">{ev.details}</span>
               </div>
-            </div>
-          ))
+            )
+          })
         )}
       </div>
     </div>

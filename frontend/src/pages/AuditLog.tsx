@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth/auth-context'
-import { FileClock, RefreshCw, ShieldAlert } from 'lucide-react'
+import { RefreshCw, ShieldAlert } from 'lucide-react'
 
 interface AuditEventItem {
   id: string
@@ -60,10 +60,10 @@ export const AuditLog: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <div className="glass-panel rounded-2xl p-8 border border-border-subtle text-center">
-        <ShieldAlert className="w-10 h-10 text-accent-danger mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-text-primary">Administrator Access Required</h2>
-        <p className="text-sm text-text-secondary mt-1">
+      <div className="bg-bg-surface rounded-lg p-8 border border-border-subtle text-center max-w-md mx-auto mt-12">
+        <ShieldAlert className="w-8 h-8 text-red-400 mx-auto mb-2" />
+        <h2 className="text-sm font-semibold text-text-primary">Administrator Access Required</h2>
+        <p className="text-xs text-text-secondary mt-1">
           Only administrators can view the security audit trail.
         </p>
       </div>
@@ -71,29 +71,24 @@ export const AuditLog: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-accent-primary/10 border border-accent-primary/20 text-accent-primary">
-            <FileClock className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-text-primary">Security Audit Log</h1>
-            <p className="text-sm text-text-secondary">
-              Immutable append-only ledger of authentication, vault, user, and device actions.
-            </p>
-          </div>
+    <div className="space-y-3 w-full">
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-base font-semibold text-text-primary tracking-tight">Security Audit Log</h1>
+          <span className="font-mono text-xs text-text-secondary">{data.total} events</span>
         </div>
         <button
           onClick={() => void fetchAudit()}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-bg-surface border border-border-subtle hover:bg-bg-surface-raised text-sm font-medium text-text-primary cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle hover:bg-bg-surface-raised text-xs font-medium text-text-primary cursor-pointer transition-colors"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
         </button>
       </div>
 
-      <div className="glass-panel rounded-2xl p-4 border border-border-subtle flex flex-wrap gap-3">
+      {/* Inline Filter Row */}
+      <div className="flex flex-wrap items-center gap-2">
         <input
           value={actorFilter}
           onChange={(e) => {
@@ -101,7 +96,7 @@ export const AuditLog: React.FC = () => {
             setActorFilter(e.target.value)
           }}
           placeholder="Filter by actor..."
-          className="px-3 py-2 rounded-xl bg-bg-base border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent-primary"
+          className="w-full sm:w-auto px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
         />
         <input
           value={actionFilter}
@@ -110,7 +105,7 @@ export const AuditLog: React.FC = () => {
             setActionFilter(e.target.value)
           }}
           placeholder="Filter by action (e.g. CREDENTIAL_REVEAL)..."
-          className="px-3 py-2 rounded-xl bg-bg-base border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent-primary min-w-[260px]"
+          className="w-full sm:w-auto sm:min-w-[240px] px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent-primary"
         />
         <select
           value={outcomeFilter}
@@ -118,9 +113,9 @@ export const AuditLog: React.FC = () => {
             setPage(0)
             setOutcomeFilter(e.target.value)
           }}
-          className="px-3 py-2 rounded-xl bg-bg-base border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-accent-primary"
+          className="px-2.5 py-1.5 rounded-md bg-bg-surface border border-border-subtle text-xs text-text-primary focus:outline-none focus:border-accent-primary cursor-pointer"
         >
-          <option value="">All Outcomes</option>
+          <option value="">Outcome: All</option>
           <option value="SUCCESS">SUCCESS</option>
           <option value="DENIED">DENIED</option>
           <option value="ERROR">ERROR</option>
@@ -128,26 +123,27 @@ export const AuditLog: React.FC = () => {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-accent-danger/10 border border-accent-danger/30 text-accent-danger text-sm">
+        <div className="px-3.5 py-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
           {error}
         </div>
       )}
 
-      <div className="glass-panel rounded-2xl border border-border-subtle overflow-hidden">
+      {/* Dense Audit Table */}
+      <div className="bg-bg-surface rounded-lg border border-border-subtle overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-bg-surface-raised border-b border-border-subtle text-xs uppercase tracking-wider text-text-muted">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-[#0c0c0e] border-b border-border-subtle text-[11px] uppercase tracking-wider font-medium text-text-muted">
               <tr>
-                <th className="py-3 px-4">Timestamp</th>
-                <th className="py-3 px-4">Actor</th>
-                <th className="py-3 px-4">Action</th>
-                <th className="py-3 px-4">Target</th>
-                <th className="py-3 px-4">Outcome</th>
-                <th className="py-3 px-4">Source IP</th>
-                <th className="py-3 px-4">Details</th>
+                <th className="py-2 px-4">Timestamp</th>
+                <th className="py-2 px-4">Actor</th>
+                <th className="py-2 px-4">Action</th>
+                <th className="py-2 px-4">Target</th>
+                <th className="py-2 px-4">Outcome</th>
+                <th className="py-2 px-4">Source IP</th>
+                <th className="py-2 px-4">Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border-subtle">
+            <tbody className="divide-y divide-border-subtle/70">
               {data.items.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-text-muted">
@@ -156,33 +152,33 @@ export const AuditLog: React.FC = () => {
                 </tr>
               ) : (
                 data.items.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-bg-surface-raised/50">
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary whitespace-nowrap">
+                  <tr key={ev.id} className="hover:bg-bg-surface-raised/60 transition-colors">
+                    <td className="py-2 px-4 font-mono text-text-secondary whitespace-nowrap">
                       {new Date(ev.at).toLocaleString()}
                     </td>
-                    <td className="py-3 px-4 font-medium text-text-primary">{ev.actor}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-accent-primary">{ev.action}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary">
-                      {ev.targetType ? `${ev.targetType}:${ev.targetId ?? '-'}` : '-'}
+                    <td className="py-2 px-4 font-medium text-text-primary whitespace-nowrap">{ev.actor}</td>
+                    <td className="py-2 px-4 font-mono text-blue-400 whitespace-nowrap">{ev.action}</td>
+                    <td className="py-2 px-4 font-mono text-text-secondary whitespace-nowrap">
+                      {ev.targetType ? `${ev.targetType}:${ev.targetId ?? '-'}` : '—'}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-2 px-4 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                           ev.outcome === 'SUCCESS'
-                            ? 'bg-accent-success/10 text-accent-success'
+                            ? 'bg-emerald-500/10 text-emerald-400'
                             : ev.outcome === 'DENIED'
-                            ? 'bg-accent-warning/10 text-accent-warning'
-                            : 'bg-accent-danger/10 text-accent-danger'
+                            ? 'bg-amber-500/10 text-amber-400'
+                            : 'bg-red-500/10 text-red-400'
                         }`}
                       >
                         {ev.outcome}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-muted">
-                      {ev.sourceIp ?? '-'}
+                    <td className="py-2 px-4 font-mono text-text-muted whitespace-nowrap">
+                      {ev.sourceIp ?? '—'}
                     </td>
-                    <td className="py-3 px-4 font-mono text-xs text-text-secondary max-w-xs truncate">
-                      {ev.details ?? '-'}
+                    <td className="py-2 px-4 font-mono text-text-secondary max-w-xs truncate">
+                      {ev.details ?? '—'}
                     </td>
                   </tr>
                 ))
@@ -190,21 +186,21 @@ export const AuditLog: React.FC = () => {
             </tbody>
           </table>
         </div>
-        <div className="px-4 py-3 border-t border-border-subtle flex items-center justify-between text-xs text-text-secondary">
-          <span>Total: {data.total} event(s)</span>
-          <div className="flex gap-2">
+        <div className="px-4 py-2 border-t border-border-subtle flex items-center justify-between text-xs text-text-secondary">
+          <span className="font-mono">Total: {data.total}</span>
+          <div className="flex items-center gap-2">
             <button
               disabled={page <= 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="px-3 py-1 rounded-lg bg-bg-base border border-border-subtle disabled:opacity-40 cursor-pointer"
+              className="px-2.5 py-1 rounded bg-bg-surface-raised border border-border-subtle disabled:opacity-40 cursor-pointer"
             >
               Previous
             </button>
-            <span className="px-2 py-1">Page {page + 1}</span>
+            <span className="font-mono px-1">Page {page + 1}</span>
             <button
               disabled={(page + 1) * data.size >= data.total}
               onClick={() => setPage((p) => p + 1)}
-              className="px-3 py-1 rounded-lg bg-bg-base border border-border-subtle disabled:opacity-40 cursor-pointer"
+              className="px-2.5 py-1 rounded bg-bg-surface-raised border border-border-subtle disabled:opacity-40 cursor-pointer"
             >
               Next
             </button>

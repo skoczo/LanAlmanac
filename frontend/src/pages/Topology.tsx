@@ -2,12 +2,12 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useAuth } from '../lib/auth/auth-context'
 import { Compass, Cpu, Database, Monitor, ServerCrash } from 'lucide-react'
-import ReactFlow, { 
-  MiniMap, 
-  Controls, 
-  Background, 
-  useNodesState, 
-  useEdgesState, 
+import ReactFlow, {
+  MiniMap,
+  Controls,
+  Background,
+  useNodesState,
+  useEdgesState,
   MarkerType,
   Node,
   Edge,
@@ -17,7 +17,6 @@ import ReactFlow, {
 import 'reactflow/dist/style.css'
 import dagre from 'dagre'
 
-// Custom Node Component to maintain our dark theme aesthetic
 const CustomDeviceNode = ({ data }: { data: { status?: string; type?: string; label?: string } }) => {
   const isOnline = data.status === 'ONLINE'
 
@@ -25,27 +24,36 @@ const CustomDeviceNode = ({ data }: { data: { status?: string; type?: string; la
     switch (type) {
       case 'ROUTER':
       case 'SWITCH':
-        return <Compass className="w-5 h-5 text-accent-primary" />
+        return <Compass className="w-4 h-4 text-blue-400" />
       case 'NAS':
-        return <Database className="w-5 h-5 text-accent-success" />
+        return <Database className="w-4 h-4 text-emerald-400" />
       case 'SERVER':
-        return <Cpu className="w-5 h-5 text-accent-info" />
+        return <Cpu className="w-4 h-4 text-sky-400" />
       default:
-        return <Monitor className="w-5 h-5 text-text-secondary" />
+        return <Monitor className="w-4 h-4 text-text-secondary" />
     }
   }
 
   return (
-    <div className={`px-4 py-3 shadow-lg rounded-xl border-2 bg-bg-surface-raised flex items-center gap-3 w-48 ${isOnline ? 'border-accent-success/50 shadow-accent-success/10' : 'border-accent-danger/50 shadow-accent-danger/10'}`}>
-      <Handle type="target" position={Position.Top} className="w-1.5 h-1.5 bg-text-secondary border-none" />
-      <div className={`p-2 rounded-lg bg-bg-surface flex-shrink-0 ${isOnline ? 'animate-pulse-slow' : ''}`}>
-        {isOnline ? renderIcon(data.type || '') : <ServerCrash className="w-5 h-5 text-accent-danger" />}
+    <div
+      className={`px-3 py-2 rounded-lg border bg-bg-surface flex items-center gap-2.5 w-48 shadow-md ${
+        isOnline ? 'border-emerald-500/40' : 'border-red-500/40'
+      }`}
+    >
+      <Handle type="target" position={Position.Top} className="w-1.5 h-1.5 bg-zinc-500 border-none" />
+      <div className="p-1.5 rounded bg-bg-surface-raised border border-border-subtle shrink-0">
+        {isOnline ? renderIcon(data.type || '') : <ServerCrash className="w-4 h-4 text-red-400" />}
       </div>
-      <div className="flex flex-col overflow-hidden">
-        <span className="font-bold text-sm text-text-primary truncate" title={data.label}>{data.label}</span>
-        <span className="text-xs text-text-secondary">{data.type}</span>
+      <div className="flex flex-col min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isOnline ? 'bg-emerald-400' : 'bg-red-400'}`} />
+          <span className="font-medium text-xs text-text-primary truncate" title={data.label}>
+            {data.label}
+          </span>
+        </div>
+        <span className="text-[11px] text-text-muted truncate">{data.type}</span>
       </div>
-      <Handle type="source" position={Position.Bottom} className="w-1.5 h-1.5 bg-text-secondary border-none" />
+      <Handle type="source" position={Position.Bottom} className="w-1.5 h-1.5 bg-zinc-500 border-none" />
     </div>
   )
 }
@@ -55,7 +63,7 @@ const nodeTypes = {
 }
 
 const nodeWidth = 200
-const nodeHeight = 80
+const nodeHeight = 68
 
 const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'TB') => {
   const dagreGraph = new dagre.graphlib.Graph()
@@ -92,7 +100,7 @@ const getLayoutedElements = (nodes: Node[], edges: Edge[], direction = 'TB') => 
 export const Topology: React.FC = () => {
   const { apiClient } = useAuth()
   const navigate = useNavigate()
-  
+
   const [nodes, setNodes, onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
   const [loading, setLoading] = useState(true)
@@ -106,17 +114,17 @@ export const Topology: React.FC = () => {
           position: { x: 0, y: 0 },
           data: { ...n.data, deviceId: n.id }
         }))
-        
+
         const initialEdges: Edge[] = data.edges.map((e) => ({
           ...e,
           animated: e.animated !== undefined ? e.animated : true,
-          style: { stroke: '#3b82f6', strokeWidth: 2, strokeDasharray: e.id.startsWith('virtual-') ? '5 5' : '0' },
-          labelStyle: { fill: '#94a3b8', fontWeight: 700 },
+          style: { stroke: '#52525b', strokeWidth: 1.5, strokeDasharray: e.id.startsWith('virtual-') ? '4 4' : '0' },
+          labelStyle: { fill: '#a1a1aa', fontWeight: 600 },
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            width: 20,
-            height: 20,
-            color: '#3b82f6',
+            width: 16,
+            height: 16,
+            color: '#52525b',
           },
         }))
 
@@ -142,21 +150,24 @@ export const Topology: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-center select-none">
-        <div className="w-12 h-12 rounded-full border-4 border-accent-primary border-t-transparent animate-spin mb-4" />
-        <h3 className="font-bold text-text-primary">Loading Interactive Map...</h3>
+      <div className="flex flex-col items-center justify-center h-64 text-center">
+        <div className="w-6 h-6 rounded-full border-2 border-accent-primary border-t-transparent animate-spin mb-2" />
+        <p className="text-xs text-text-secondary">Loading network topology...</p>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col h-full animate-fade-in select-none">
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold tracking-tight">Interactive Network Map</h1>
-        <p className="text-text-secondary text-sm">Visualizing network structure & active connections</p>
+    <div className="flex flex-col h-[calc(100vh-3.5rem)] space-y-3">
+      <div className="flex items-center justify-between pb-2 border-b border-border-subtle shrink-0">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-base font-semibold text-text-primary tracking-tight">Network Map</h1>
+          <span className="text-xs text-text-secondary">Double-click a node to open device details</span>
+        </div>
+        <span className="font-mono text-xs text-text-muted">{nodes.length} nodes · {edges.length} links</span>
       </div>
 
-      <div className="flex-1 w-full bg-[#0a0f1c] rounded-2xl border border-border-subtle shadow-inner overflow-hidden">
+      <div className="flex-1 w-full bg-[#09090b] rounded-lg border border-border-subtle overflow-hidden">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -167,12 +178,12 @@ export const Topology: React.FC = () => {
           fitView
           attributionPosition="bottom-right"
         >
-          <Background color="#1e293b" gap={20} size={1} />
+          <Background color="#27272a" gap={20} size={1} />
           <Controls className="bg-bg-surface border-border-subtle fill-text-primary" />
-          <MiniMap 
+          <MiniMap
             nodeColor={(n) => n.data.status === 'ONLINE' ? '#22c55e' : '#ef4444'}
-            maskColor="rgba(10, 15, 28, 0.7)"
-            className="bg-bg-surface-raised border-border-subtle rounded-lg"
+            maskColor="rgba(9, 9, 11, 0.75)"
+            className="bg-bg-surface border-border-subtle rounded-md"
           />
         </ReactFlow>
       </div>
