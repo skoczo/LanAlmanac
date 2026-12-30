@@ -20,6 +20,7 @@ public class DeviceIdentityManager {
     private static final String PHYSICAL_DEVICE_ID_PARAM = "physicalDevice.id = ?1";
     private static final String DEFAULT_MAC_COMPACT = "000000000000";
     private static final String STATUS_ONLINE = "ONLINE";
+    private static final long SHARED_MAC_CONCURRENT_WINDOW_SECONDS = 60L;
 
     private final Event<FingerprintEngine.DeviceEvent> eventBroadcaster;
     private final Event<ThreatEvent> threatBroadcaster;
@@ -271,6 +272,36 @@ public class DeviceIdentityManager {
             boolean needsIdentityCurrentSync = !Boolean.TRUE.equals(identity.current);
             boolean hasSignals = hasCandidateSignals(candidate);
 
+            // Detect shared / proxy-ARP MACs (e.g. OpenWrt relayd / Wi-Fi repeaters):
+            // If this non-current identity is seen again while ANOTHER IP with the same MAC on the
+            // same PhysicalDevice is currently active and was also seen within the concurrent
+            // window, both IPs are simultaneously live behind one L2 MAC. Split this identity into
+            // its own PhysicalDevice instead of flapping `current` back and forth.
+            if (needsIdentityCurrentSync
+                    && !sightingIsPlaceholder
+                    && identity.macAddress != null
+                    && identity.ipAddress != null) {
+                Instant seenAt = sighting.observedAt != null ? sighting.observedAt : Instant.now();
+                Instant concurrentCutoff =
+                        seenAt.minusSeconds(SHARED_MAC_CONCURRENT_WINDOW_SECONDS);
+                NetworkIdentity concurrentSameMacOtherIp =
+                        NetworkIdentity.find(
+                                        "physicalDevice.id = ?1 and current = true "
+                                                + "and upper(macAddress) = ?2 "
+                                                + "and ipAddress <> ?3 "
+                                                + "and lastSeen >= ?4",
+                                        device.id,
+                                        identity.macAddress.toUpperCase(java.util.Locale.ROOT),
+                                        identity.ipAddress,
+                                        concurrentCutoff)
+                                .firstResult();
+                if (concurrentSameMacOtherIp != null) {
+                    splitSharedMacIdentity(
+                            device, identity, sighting, candidate, resolvedHostname, seenAt);
+                    return;
+                }
+            }
+
             // Fast-path: if the device is already ONLINE, this identity is already current,
             // there are no new fingerprint signals, and DB lastSeen was updated recently (<120s),
             // refresh in-memory liveness only and skip all PostgreSQL row locks/writes.
@@ -376,8 +407,16 @@ public class DeviceIdentityManager {
             return;
         }
 
-        // 3b. Phase A: O(1) indexed lookup by exact MAC when sighting MAC is real
-        if (!sightingIsPlaceholder) {
+        // 3b. Phase A: O(1) indexed lookup by exact MAC when sighting MAC is real and not a
+        // shared/proxy-ARP MAC (e.g. OpenWrt relayd / Wi-Fi repeater serving multiple live IPs).
+        boolean sharedProxyMac =
+                !sightingIsPlaceholder
+                        && isSharedProxyMac(
+                                sighting.macAddress,
+                                sighting.ipAddress,
+                                resolvedHostname,
+                                sighting.observedAt);
+        if (!sightingIsPlaceholder && !sharedProxyMac) {
             NetworkIdentity knownByMac =
                     NetworkIdentity.find(
                                     "select n from NetworkIdentity n join fetch n.physicalDevice "
@@ -391,7 +430,7 @@ public class DeviceIdentityManager {
 
         // Phase B: Bucketed candidate similarity scan only for unknown or randomized MACs
         List<FingerprintVector> allFingerprints = List.of();
-        if (identity == null) {
+        if (identity == null && !sharedProxyMac) {
             allFingerprints = findCandidateVectors(candidate);
         }
         PhysicalDevice bestMatch = null;
@@ -465,8 +504,11 @@ public class DeviceIdentityManager {
             // claiming this IP
             enforceIpUniqueness(sighting.ipAddress, bestMatch.id);
 
-            // Auto-merge any existing duplicate PhysicalDevices sharing derived MACs
-            mergeDuplicateDevices(bestMatch, sighting.macAddress);
+            // Auto-merge any existing duplicate PhysicalDevices sharing derived MACs (never for
+            // shared/proxy-ARP MACs serving multiple live IPs)
+            if (!sharedProxyMac) {
+                mergeDuplicateDevices(bestMatch, sighting.macAddress);
+            }
 
             // Deactivate all previous current flags for this device
             List<NetworkIdentity> oldIdentities =
@@ -737,6 +779,149 @@ public class DeviceIdentityManager {
                             "ONLINE",
                             sighting.ipAddress));
         }
+    }
+
+    private boolean isSharedProxyMac(
+            String macAddress, String sightingIp, String resolvedHostname, Instant observedAt) {
+        if (macAddress == null || macAddress.isBlank() || DEFAULT_MAC_ZERO.equals(macAddress)) {
+            return false;
+        }
+        String upperMac = macAddress.toUpperCase(java.util.Locale.ROOT);
+        List<NetworkIdentity> macIdentities =
+                NetworkIdentity.find(
+                                "select n from NetworkIdentity n join fetch n.physicalDevice where upper(n.macAddress) = ?1",
+                                upperMac)
+                        .list();
+        if (macIdentities.isEmpty()) {
+            return false;
+        }
+        long distinctDevices =
+                macIdentities.stream()
+                        .map(n -> n.physicalDevice != null ? n.physicalDevice.id : null)
+                        .filter(java.util.Objects::nonNull)
+                        .distinct()
+                        .count();
+        if (distinctDevices >= 2) {
+            return true;
+        }
+        Instant refTime = observedAt != null ? observedAt : Instant.now();
+        Instant cutoff = refTime.minusSeconds(SHARED_MAC_CONCURRENT_WINDOW_SECONDS);
+        for (NetworkIdentity existing : macIdentities) {
+            if (!Boolean.TRUE.equals(existing.current)) {
+                continue;
+            }
+            if (existing.ipAddress == null || existing.ipAddress.equals(sightingIp)) {
+                continue;
+            }
+            Instant memSeen =
+                    livenessManager != null
+                            ? livenessManager.getLastSeen(existing.ipAddress)
+                            : null;
+            boolean recentlySeen =
+                    (existing.lastSeen != null && !existing.lastSeen.isBefore(cutoff))
+                            || (memSeen != null && !memSeen.isBefore(cutoff));
+            if (recentlySeen
+                    && resolvedHostname != null
+                    && !resolvedHostname.isBlank()
+                    && existing.hostname != null
+                    && !existing.hostname.isBlank()
+                    && !existing.hostname.equalsIgnoreCase(resolvedHostname)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void splitSharedMacIdentity(
+            PhysicalDevice sourceDevice,
+            NetworkIdentity identity,
+            NetworkSighting sighting,
+            FingerprintVector candidate,
+            String resolvedHostname,
+            Instant seenAt) {
+        String bestHostname =
+                (resolvedHostname != null && !resolvedHostname.isBlank())
+                        ? resolvedHostname
+                        : (identity.hostname != null && !identity.hostname.isBlank()
+                                ? identity.hostname
+                                : null);
+
+        PhysicalDevice splitDevice = new PhysicalDevice();
+        splitDevice.displayName =
+                bestHostname != null ? bestHostname : "Discovered Host " + sighting.ipAddress;
+        splitDevice.deviceType = DeviceType.IOT;
+        splitDevice.firstSeen = identity.firstSeen != null ? identity.firstSeen : seenAt;
+        splitDevice.lastSeen = seenAt;
+        splitDevice.status = DeviceStatus.ONLINE;
+        splitDevice.confidenceScore = 1.0;
+        splitDevice.persistAndFlush();
+
+        identity.physicalDevice = splitDevice;
+        identity.current = true;
+        identity.lastSeen = seenAt;
+        if (bestHostname != null && (identity.hostname == null || identity.hostname.isBlank())) {
+            identity.hostname = bestHostname;
+        }
+        identity.persistAndFlush();
+
+        FingerprintVector historical = new FingerprintVector();
+        historical.physicalDevice = splitDevice;
+        if (candidate != null) {
+            historical.dhcpOption55 = candidate.dhcpOption55;
+            historical.dhcpOption60 = candidate.dhcpOption60;
+            historical.mdnsServices = candidate.mdnsServices;
+            historical.openPorts = candidate.openPorts;
+            historical.sshHostKeys = candidate.sshHostKeys;
+            historical.httpServerHeader = candidate.httpServerHeader;
+            historical.tlsJa4 = candidate.tlsJa4;
+            historical.tlsCertSubject = candidate.tlsCertSubject;
+            historical.ssdpUsn = candidate.ssdpUsn;
+        }
+        historical.hostname = bestHostname;
+        historical.capturedAt = seenAt;
+        historical.persist();
+
+        if (candidate != null && candidate.openPorts != null) {
+            try {
+                this.syncNetworkServices(splitDevice, candidate.openPorts);
+            } catch (Exception e) {
+                LOG.error("Failed to sync network services for split device " + splitDevice.id, e);
+            }
+        }
+
+        FingerprintCorrelationEvent correlationEvent = new FingerprintCorrelationEvent();
+        correlationEvent.physicalDevice = splitDevice;
+        correlationEvent.ipAddress = sighting.ipAddress;
+        correlationEvent.macAddress = sighting.macAddress;
+        correlationEvent.hostname = bestHostname;
+        correlationEvent.decisionType = "PROXY_MAC_SPLIT";
+        correlationEvent.confidenceScore = 1.0;
+        correlationEvent.details =
+                "Split from '"
+                        + sourceDevice.displayName
+                        + "' because MAC "
+                        + sighting.macAddress
+                        + " is simultaneously active on multiple IPs (proxy-ARP / Wi-Fi repeater)";
+        correlationEvent.timestamp = seenAt;
+        correlationEvent.persist();
+
+        enforceIpUniqueness(sighting.ipAddress, splitDevice.id);
+        livenessManager.recordActivity(sighting.ipAddress);
+
+        LOG.infof(
+                "Shared/proxy-ARP MAC %s detected: split simultaneously active IP %s from '%s' into separate device '%s'.",
+                sighting.macAddress,
+                sighting.ipAddress,
+                sourceDevice.displayName,
+                splitDevice.displayName);
+
+        eventBroadcaster.fireAsync(
+                new FingerprintEngine.DeviceEvent(
+                        "NEW_DEVICE",
+                        splitDevice.id.toString(),
+                        splitDevice.displayName,
+                        STATUS_ONLINE,
+                        sighting.ipAddress));
     }
 
     private boolean isDerivedMacMatch(String mac1, String mac2) {

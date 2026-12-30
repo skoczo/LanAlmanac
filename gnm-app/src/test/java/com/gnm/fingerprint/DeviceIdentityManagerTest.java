@@ -115,4 +115,144 @@ class DeviceIdentityManagerTest {
                             assertEquals("CRITICAL", threat.severity);
                         });
     }
+
+    @Test
+    void testSharedProxyMacAutoSplitsSimultaneousIpsAndPreventsFutureMerges() {
+        String repeaterMac = "EA:DE:27:FD:2C:F6";
+        Instant now = Instant.now();
+
+        // Simulate existing DB state where OpenWrt (.215) and two cameras (.213, .217) were
+        // previously merged onto a single PhysicalDevice behind an OpenWrt relayd bridge.
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            PhysicalDevice merged = new PhysicalDevice();
+                            merged.displayName = "kamera - kurnik";
+                            merged.status = DeviceStatus.ONLINE;
+                            merged.firstSeen = now.minusSeconds(3600);
+                            merged.lastSeen = now.minusSeconds(2);
+                            merged.persist();
+
+                            NetworkIdentity cam1 = new NetworkIdentity();
+                            cam1.physicalDevice = merged;
+                            cam1.ipAddress = "192.168.1.213";
+                            cam1.macAddress = repeaterMac;
+                            cam1.firstSeen = now.minusSeconds(3600);
+                            cam1.lastSeen = now.minusSeconds(2);
+                            cam1.current = true;
+                            cam1.persist();
+
+                            NetworkIdentity openwrt = new NetworkIdentity();
+                            openwrt.physicalDevice = merged;
+                            openwrt.ipAddress = "192.168.1.215";
+                            openwrt.macAddress = repeaterMac;
+                            openwrt.hostname = "OpenWrt";
+                            openwrt.firstSeen = now.minusSeconds(3600);
+                            openwrt.lastSeen = now.minusSeconds(3);
+                            openwrt.current = false;
+                            openwrt.persist();
+
+                            NetworkIdentity cam2 = new NetworkIdentity();
+                            cam2.physicalDevice = merged;
+                            cam2.ipAddress = "192.168.1.217";
+                            cam2.macAddress = repeaterMac;
+                            cam2.firstSeen = now.minusSeconds(3600);
+                            cam2.lastSeen = now.minusSeconds(4);
+                            cam2.current = false;
+                            cam2.persist();
+                        });
+
+        // Sightings arrive for .215 (OpenWrt) and .217 while .213 is simultaneously active
+        NetworkSighting s215 = new NetworkSighting();
+        s215.ipAddress = "192.168.1.215";
+        s215.macAddress = repeaterMac;
+        s215.source = "PASSIVE_ARP";
+        s215.observedAt = now;
+        identityManager.saveSightingInTransaction(s215, new FingerprintVector(), "OpenWrt");
+
+        NetworkSighting s217 = new NetworkSighting();
+        s217.ipAddress = "192.168.1.217";
+        s217.macAddress = repeaterMac;
+        s217.source = "PASSIVE_ARP";
+        s217.observedAt = now.plusSeconds(1);
+        identityManager.saveSightingInTransaction(s217, new FingerprintVector(), null);
+
+        // A brand-new 4th device (.219) appears behind the same repeater MAC
+        NetworkSighting s219 = new NetworkSighting();
+        s219.ipAddress = "192.168.1.219";
+        s219.macAddress = repeaterMac;
+        s219.source = "MANUAL_DISCOVERY";
+        s219.observedAt = now.plusSeconds(2);
+        identityManager.saveSightingInTransaction(s219, new FingerprintVector(), "cam-4");
+
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            assertEquals(4, PhysicalDevice.count());
+                            List<NetworkIdentity> activeIds =
+                                    NetworkIdentity.find("current = true").list();
+                            assertEquals(4, activeIds.size());
+                            assertEquals(
+                                    4,
+                                    activeIds.stream()
+                                            .map(id -> id.physicalDevice.id)
+                                            .distinct()
+                                            .count());
+
+                            PhysicalDevice openwrtDev =
+                                    PhysicalDevice.find("displayName", "OpenWrt").firstResult();
+                            assertNotNull(openwrtDev);
+                            NetworkIdentity openwrtId =
+                                    NetworkIdentity.find(
+                                                    "physicalDevice.id = ?1 and current = true",
+                                                    openwrtDev.id)
+                                            .firstResult();
+                            assertNotNull(openwrtId);
+                            assertEquals("192.168.1.215", openwrtId.ipAddress);
+
+                            PhysicalDevice cam1Dev =
+                                    PhysicalDevice.find("displayName", "kamera - kurnik")
+                                            .firstResult();
+                            assertNotNull(cam1Dev);
+                            NetworkIdentity cam1Id =
+                                    NetworkIdentity.find(
+                                                    "physicalDevice.id = ?1 and current = true",
+                                                    cam1Dev.id)
+                                            .firstResult();
+                            assertNotNull(cam1Id);
+                            assertEquals("192.168.1.213", cam1Id.ipAddress);
+                        });
+    }
+
+    @Test
+    void testNormalDhcpIpChangeStillMergesByMac() {
+        String laptopMac = "00:11:22:33:44:99";
+        Instant oldTime = Instant.now().minusSeconds(600);
+        Instant now = Instant.now();
+
+        NetworkSighting s1 = new NetworkSighting();
+        s1.ipAddress = "192.168.10.20";
+        s1.macAddress = laptopMac;
+        s1.source = "MANUAL_DISCOVERY";
+        s1.observedAt = oldTime;
+        identityManager.saveSightingInTransaction(s1, new FingerprintVector(), "laptop");
+
+        // Same MAC gets a new DHCP IP 10 minutes later
+        NetworkSighting s2 = new NetworkSighting();
+        s2.ipAddress = "192.168.10.21";
+        s2.macAddress = laptopMac;
+        s2.source = "DHCP_SNIFF";
+        s2.observedAt = now;
+        identityManager.saveSightingInTransaction(s2, new FingerprintVector(), "laptop");
+
+        io.quarkus.narayana.jta.QuarkusTransaction.requiringNew()
+                .run(
+                        () -> {
+                            assertEquals(1, PhysicalDevice.count());
+                            List<NetworkIdentity> activeIds =
+                                    NetworkIdentity.find("current = true").list();
+                            assertEquals(1, activeIds.size());
+                            assertEquals("192.168.10.21", activeIds.get(0).ipAddress);
+                        });
+    }
 }
